@@ -66,6 +66,7 @@ describe('Criação e Edição em Massa de Turmas', () => {
       valorMensalidade: 950,
       maxAlunos: 30,
       status: 'Ativa',
+      sala: '',
       gradeHoraria: { dias: [], intervalos: [], slots: {} },
     };
 
@@ -77,11 +78,13 @@ describe('Criação e Edição em Massa de Turmas', () => {
       ['1º ano médio b'],
       {
         [chaveHorario]: {
+          chave: chaveHorario,
+          dias: [],
           setor: 'Ensino Médio',
           turno: 'Matutino',
           anoLetivo: '2026',
           intervalos: ['07:00 - 07:50', '07:50 - 08:40'],
-          updatedAt: '2026-01-01T00:00:00.000Z',
+          atualizadoEm: '2026-01-01T00:00:00.000Z',
         },
       }
     );

@@ -162,7 +162,9 @@ describe('Auditoria de Remoção de Mockups & Dados Reais', () => {
       [
         {
           id: 'o1',
+          nome: 'Teste',
           categoria: 'Pedagógico',
+          valorOrcado: 0,
           valorLimite: 1000,
           mesAno: '2026-11',
         },

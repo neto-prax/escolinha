@@ -58,6 +58,8 @@ export interface Orcamento {
   nome: string; // Ex: Dia dos Pais, Reforma do Pátio
   categoria: Categoria;
   valorOrcado: number;
+  valorLimite?: number;
+  mesAno?: string;
 }
 
 export interface SalarioItem {
