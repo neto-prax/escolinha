@@ -306,7 +306,16 @@ const Usuarios = () => {
       toast.success('Senha alterada com sucesso!');
       setIsPasswordOpen(false);
     } catch (error: any) {
-      toast.error(error?.message || 'Erro ao alterar senha');
+      let message = error?.message || 'Erro ao alterar senha';
+      if (typeof error?.context?.json === 'function') {
+        try {
+          const responseBody = await error.context.clone().json();
+          if (responseBody?.error) message = responseBody.error;
+        } catch {
+          // Mantém a mensagem genérica quando a resposta não contém JSON.
+        }
+      }
+      toast.error(message);
     } finally {
       setIsChangingPassword(false);
     }
@@ -1456,6 +1465,9 @@ const Usuarios = () => {
                 onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
                 placeholder="Mínimo 6 caracteres"
               />
+              <p className="text-xs text-muted-foreground">
+                Use uma senha exclusiva. Senhas fracas ou encontradas em vazamentos são bloqueadas.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="confirm_password">Confirmar Senha</Label>

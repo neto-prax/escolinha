@@ -97,9 +97,15 @@ Deno.serve(async (req) => {
 
     if (updateError) {
       console.error("Error updating password:", updateError);
+      const isWeakPassword = updateError.code === "weak_password";
       return new Response(
-        JSON.stringify({ error: updateError.message }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({
+          error: isWeakPassword
+            ? "Essa senha é fraca ou já apareceu em vazamentos. Escolha uma senha forte e exclusiva, combinando letras, números e símbolos."
+            : updateError.message,
+          code: updateError.code,
+        }),
+        { status: isWeakPassword ? 422 : 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 

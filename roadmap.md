@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Explicar no formulário quando a nova senha for bloqueada por segurança.
 - [ ] Concluir Registro no Pedagógico e conexão Google Drive por escola.
 - [ ] Proteger autorização e envio de arquivos por escola e validar telas.
 - [ ] Validar autorização Google e envio real após a escola conectar a conta.
