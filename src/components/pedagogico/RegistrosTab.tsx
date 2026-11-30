@@ -50,17 +50,22 @@ export const RegistrosTab = () => {
   const qc = useQueryClient();
   const [todasTurmas] = useLocalStorage<TurmaPedagogica[]>('escolinha_turmas_pedagogico_v1', DEFAULT_TURMAS_PEDAGOGICO);
   const { roles } = useAuth();
+  const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
   const isOnlyTeacher = roles.includes('teacher') && !roles.some((r) => r === 'director' || r === 'admin');
   const turmas = useMemo(() => {
     if (!isOnlyTeacher) return todasTurmas;
-    const ids = [user?.id, profile?.id].filter(Boolean).map(String);
     const nome = (profile?.full_name || '').trim().toLowerCase();
+    const email = (user?.email || '').trim().toLowerCase();
+    const myEmployeeIds = employees
+      .filter((e) => (user?.id && e.userId === user.id) || (email && String(e.userEmail || e.email || '').toLowerCase() === email) || (nome && String(e.name || e.nome || e.userName || '').trim().toLowerCase() === nome))
+      .map((e) => e.id);
+    const ids = [user?.id, profile?.id, ...myEmployeeIds].filter(Boolean).map(String);
     const isMe = (id?: string, n?: string) => (!!id && ids.includes(String(id))) || (!!nome && (n || '').trim().toLowerCase() === nome);
     return todasTurmas.filter((t) =>
       isMe(t.professorRegenteId, t.professorRegenteNome) ||
       Object.values(t.gradeHoraria?.slots ?? {}).some((s: any) => isMe(s?.professorId, s?.professorNome) || (s?.subSlots ?? s?.aulas ?? []).some?.((x: any) => isMe(x?.professorId, x?.professorNome)))
     );
-  }, [todasTurmas, isOnlyTeacher, user?.id, profile?.id, profile?.full_name]);
+  }, [todasTurmas, employees, isOnlyTeacher, user?.email, user?.id, profile?.id, profile?.full_name]);
   const { data: drive } = useGoogleDriveStatus();
 
   const [filtroTurma, setFiltroTurma] = useState('all');
