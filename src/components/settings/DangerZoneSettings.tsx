@@ -1,9 +1,12 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Trash2, AlertTriangle, Users, Briefcase, DollarSign, MessageSquare } from 'lucide-react';
+import { Trash2, AlertTriangle, Users, Briefcase, DollarSign, MessageSquare, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { getSchoolId, getSchoolStorageKey, removeAllCloudState, listCloudStateKeys } from '@/lib/cloudState';
+import { getSchoolId, getSchoolStorageKey, removeAllCloudState, listCloudStateKeys, saveCloudState } from '@/lib/cloudState';
 import { supabase } from '@/integrations/supabase/client';
+import { OPERATIONAL_DATA_KEYS, OPERATIONAL_OBJECT_KEYS, sanitizeDefaultSedes } from '@/utils/schoolReset';
+import { Sede } from '@/types/sede';
+import { useAuth } from '@/contexts/AuthContext';
 
 const clearKeys = async (keys: string[]) => {
   const schoolId = await getSchoolId();
@@ -16,6 +19,10 @@ const clearKeys = async (keys: string[]) => {
 };
 
 export const DangerZoneSettings = () => {
+  const { school } = useAuth();
+
+  const resolveActiveSchoolId = async () => school?.id ?? (await getSchoolId());
+
   const handleClearAlunos = async () => {
     if (confirm('Tem certeza que deseja apagar TODOS os alunos, matrículas e mensalidades geradas? Esta ação não pode ser desfeita.')) {
       await clearKeys(['escolinha_alunos', 'escolinha_mensalidades']);
@@ -74,6 +81,70 @@ export const DangerZoneSettings = () => {
       } catch (err: any) {
         toast.error('Erro ao apagar conversas: ' + (err?.message || 'Falha'));
       }
+    }
+  };
+
+  const handleClearOperationalKeepConfig = async () => {
+    if (
+      !confirm(
+        'Deseja limpar todos os dados operacionais (Alunos, Turmas, Valores Recebidos/Financeiro, Planejamentos, Diário/Frequência, Avaliações, Notas e Estoque) mantendo o cadastro da escola, todas as configurações do sistema e o usuário SuperAdmin?'
+      )
+    ) {
+      return;
+    }
+
+    const schoolId = await resolveActiveSchoolId();
+    if (!schoolId) {
+      toast.error('Escola não identificada. Entre novamente antes de limpar os dados.');
+      return;
+    }
+
+    try {
+      const now = String(Date.now());
+
+      // 1. Grava arrays vazios [] em todas as chaves operacionais (local e nuvem) e remove legados sem prefixo
+      for (const key of OPERATIONAL_DATA_KEYS) {
+        const scoped = getSchoolStorageKey(key, schoolId);
+        localStorage.setItem(scoped, JSON.stringify([]));
+        localStorage.setItem(`${scoped}_updated_at`, now);
+        localStorage.removeItem(key);
+        localStorage.removeItem(`${key}_updated_at`);
+        await saveCloudState(key, [], schoolId);
+      }
+
+      // 1b. Grava objetos vazios {} nas chaves operacionais de mapa (ex.: presenças do diário)
+      for (const key of OPERATIONAL_OBJECT_KEYS) {
+        const scoped = getSchoolStorageKey(key, schoolId);
+        localStorage.setItem(scoped, JSON.stringify({}));
+        localStorage.setItem(`${scoped}_updated_at`, now);
+        localStorage.removeItem(key);
+        localStorage.removeItem(`${key}_updated_at`);
+        await saveCloudState(key, {}, schoolId);
+      }
+
+      // 2. Higieniza sedes caso ainda contenham nomes da escola teste (converte para Sede 1 / Sede 2)
+      const sedesKey = getSchoolStorageKey('escolinha_sedes', schoolId);
+      const rawSedes = localStorage.getItem(sedesKey);
+      const parsedSedes: Sede[] = rawSedes ? JSON.parse(rawSedes) : [];
+      const sanitizedSedes = sanitizeDefaultSedes(parsedSedes);
+      localStorage.setItem(sedesKey, JSON.stringify(sanitizedSedes));
+      localStorage.setItem(`${sedesKey}_updated_at`, now);
+      await saveCloudState('escolinha_sedes', sanitizedSedes, schoolId);
+
+      // 3. Limpa registros operacionais no Supabase estritamente desta escola (preserva schools, profiles, user_roles, super_admins e settings)
+      try {
+        await (supabase.from('billing') as any).delete().eq('school_id', schoolId);
+      } catch { /* tabela opcional */ }
+      try {
+        await (supabase.from('pedagogico_registros') as any).delete().eq('school_id', schoolId);
+      } catch { /* tabela opcional */ }
+
+      toast.success(
+        'Limpeza concluída! Alunos, turmas, planejamentos e valores recebidos foram apagados. Escola, configurações e SuperAdmin preservados.'
+      );
+      setTimeout(() => window.location.reload(), 1500);
+    } catch (err: any) {
+      toast.error('Erro ao limpar dados operacionais: ' + (err?.message || 'Falha'));
     }
   };
 
@@ -137,6 +208,26 @@ export const DangerZoneSettings = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border-2 border-amber-300 rounded-lg bg-amber-50/40">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 font-semibold text-amber-900">
+                <RotateCcw className="h-4 w-4 text-amber-600" />
+                Limpar Dados Operacionais (Manter Escola, Configurações e SuperAdmin)
+              </div>
+              <p className="text-sm text-amber-800/80">
+                Apaga alunos, turmas, valores recebidos, mensalidades, notas e registros operacionais desta escola, preservando o cadastro da escola, configurações do sistema, sedes (Sede 1 / Sede 2) e o SuperAdmin.
+              </p>
+            </div>
+            <Button
+              variant="destructive"
+              onClick={handleClearOperationalKeepConfig}
+              className="whitespace-nowrap bg-amber-600 hover:bg-amber-700"
+            >
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Limpar Operacional
+            </Button>
+          </div>
           
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border rounded-lg bg-background">
             <div className="space-y-1">

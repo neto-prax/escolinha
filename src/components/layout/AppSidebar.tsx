@@ -27,6 +27,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Logo } from '@/components/common/Logo';
 import { useSedes } from '@/hooks/useSedes';
+import { isModuleAllowedInSchoolMode } from '@/utils/schoolMode';
 import {
   Sidebar,
   SidebarContent,
@@ -116,11 +117,13 @@ export const AppSidebar = () => {
     (user?.user_metadata as any)?.role === 'superadmin';
   const { canAccessScreen } = usePermissions();
 
-  // Filter navigation items based on user permissions (Super admin has access to everything)
+  // Filtra itens pelo modo da escola (Modo Pedagógico é o padrão) e pelas permissões do usuário
+  const schoolSettings = (school?.settings as Record<string, unknown> | null) ?? null;
   const filteredGroups = navigationGroups
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => {
+        if (!isModuleAllowedInSchoolMode(item.module, schoolSettings)) return false;
         if (isSuperAdmin) return true;
         if (item.module === 'dashboard') return true;
         return canAccessScreen(item.module);

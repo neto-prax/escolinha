@@ -114,7 +114,7 @@ const ROLE_COLORS: Record<string, string> = {
 const MOCK_IDS = ['1', '2', '3', '4', '5'];
 const MOCK_NAMES = ['Maria Silva', 'João Santos', 'Ana Costa', 'Carlos Lima', 'Paula Oliveira'];
 
-const Administrativo = () => {
+const Administrativo = ({ embeddedEquipeOnly = false }: { embeddedEquipeOnly?: boolean } = {}) => {
   const { profile } = useAuth();
   const { canAccessTab, canViewKpis } = usePermissions();
   const [showTotals, setShowTotals] = useLocalStorage<boolean>('escolinha_show_kpis_administrativo', true);
@@ -128,10 +128,12 @@ const Administrativo = () => {
     }
   }, []);
 
-  const availableTabs = [
-    { id: 'employees', label: 'Funcionários', icon: Users },
-    { id: 'os', label: 'Ordens de Serviço', icon: Wrench },
-  ].filter(tab => canAccessTab('administrativo', tab.id));
+  const availableTabs = embeddedEquipeOnly
+    ? [{ id: 'employees', label: 'Funcionários', icon: Users }]
+    : [
+        { id: 'employees', label: 'Funcionários', icon: Users },
+        { id: 'os', label: 'Ordens de Serviço', icon: Wrench },
+      ].filter(tab => canAccessTab('administrativo', tab.id));
 
   const [activeTab, setActiveTab] = useState<string>(availableTabs[0]?.id || 'employees');
 
@@ -557,18 +559,39 @@ const Administrativo = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Administrativo" description="Gestão administrativa da escola">
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setIsOcorrenciaFormOpen(true)}>
-            <FileText className="mr-2 h-4 w-4" />
-            Nova Ocorrência
-          </Button>
-          <Button onClick={() => setIsEmployeeFormOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            Novo Colaborador
-          </Button>
+      {!embeddedEquipeOnly ? (
+        <PageHeader title="Administrativo" description="Gestão administrativa da escola">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setIsOcorrenciaFormOpen(true)}>
+              <FileText className="mr-2 h-4 w-4" />
+              Nova Ocorrência
+            </Button>
+            <Button onClick={() => setIsEmployeeFormOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Novo Colaborador
+            </Button>
+          </div>
+        </PageHeader>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-800">Equipe & Colaboradores</h3>
+            <p className="text-xs text-slate-500">
+              Gerencie professores, colaboradores e ocorrências da escola.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setIsOcorrenciaFormOpen(true)}>
+              <FileText className="mr-2 h-4 w-4" />
+              Nova Ocorrência
+            </Button>
+            <Button size="sm" onClick={() => setIsEmployeeFormOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Novo Colaborador
+            </Button>
+          </div>
         </div>
-      </PageHeader>
+      )}
 
       {/* Stats */}
       {canViewKpis('administrativo') && (
@@ -642,17 +665,19 @@ const Administrativo = () => {
         </Card>
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList>
-            {availableTabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <TabsTrigger key={tab.id} value={tab.id} className="flex items-center gap-2">
-                  <Icon className="h-4 w-4" />
-                  {tab.label}
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
+          {!embeddedEquipeOnly && (
+            <TabsList>
+              {availableTabs.map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <TabsTrigger key={tab.id} value={tab.id} className="flex items-center gap-2">
+                    <Icon className="h-4 w-4" />
+                    {tab.label}
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          )}
 
           {availableTabs.some(t => t.id === 'employees') && (
             <TabsContent value="employees" className="mt-6">

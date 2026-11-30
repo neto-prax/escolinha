@@ -8,10 +8,12 @@ import { NotasTab } from '@/components/pedagogico/NotasTab';
 import { DailyReportSettings } from '@/components/settings/DailyReportSettings';
 import { CalendarioEscolarTab } from '@/components/pedagogico/CalendarioEscolarTab';
 import { GoogleDriveSettings } from '@/components/settings/GoogleDriveSettings';
-import { Layers, Calculator, GraduationCap, MessageCircle, Settings2, Users, FileText, CalendarDays } from 'lucide-react';
+import { AvaliacaoAtividadeFormatacaoSettings } from '@/components/settings/AvaliacaoAtividadeFormatacaoSettings';
+import { HorariosSegmentoSettings } from '@/components/settings/HorariosSegmentoSettings';
+import { Layers, Calculator, GraduationCap, MessageCircle, Settings2, Users, FileText, CalendarDays, ClipboardList, Clock } from 'lucide-react';
 
 interface PedagogicoSettingsProps {
-  defaultTab?: 'turmas' | 'docs-escolar' | 'materias' | 'ciclos-medias' | 'notas' | 'relatorio' | 'calendario';
+  defaultTab?: 'turmas' | 'horarios-segmento' | 'docs-escolar' | 'avaliacoes-atividades' | 'materias' | 'ciclos-medias' | 'notas' | 'relatorio' | 'calendario';
 }
 
 export const PedagogicoSettings: React.FC<PedagogicoSettingsProps> = ({
@@ -45,11 +47,27 @@ export const PedagogicoSettings: React.FC<PedagogicoSettingsProps> = ({
           </TabsTrigger>
 
           <TabsTrigger
+            value="horarios-segmento"
+            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
+          >
+            <Clock className="h-3.5 w-3.5" />
+            Horários por Segmento
+          </TabsTrigger>
+
+          <TabsTrigger
             value="docs-escolar"
             className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
           >
             <FileText className="h-3.5 w-3.5" />
             Docs. Escolar
+          </TabsTrigger>
+
+          <TabsTrigger
+            value="avaliacoes-atividades"
+            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            Avaliações e Atividades
           </TabsTrigger>
 
           <TabsTrigger
@@ -99,9 +117,19 @@ export const PedagogicoSettings: React.FC<PedagogicoSettingsProps> = ({
           <TurmasPedagogicoTab />
         </TabsContent>
 
+        {/* 1.5 Horários Globais por Segmento */}
+        <TabsContent value="horarios-segmento" className="pt-2">
+          <HorariosSegmentoSettings />
+        </TabsContent>
+
         {/* 2. Documentos Escolares (Editor estilo WordPress) */}
         <TabsContent value="docs-escolar" className="pt-2">
           <DocsEscolaresSettings />
+        </TabsContent>
+
+        {/* 2.5 Formatação de Avaliações e Atividades */}
+        <TabsContent value="avaliacoes-atividades" className="pt-2">
+          <AvaliacaoAtividadeFormatacaoSettings />
         </TabsContent>
 
         {/* 3. Disciplinas & Matérias */}

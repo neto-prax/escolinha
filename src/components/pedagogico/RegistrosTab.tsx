@@ -1,5 +1,6 @@
 import { useMemo, useState, useRef } from 'react';
 import { runInBackground } from '@/lib/backgroundUploads';
+import { getSchoolStorageKey } from '@/lib/cloudState';
 import { driveAction } from '@/lib/googleDrive';
 import { uploadToDrive } from '@/lib/driveUpload';
 import type { Json } from '@/integrations/supabase/types';
@@ -212,8 +213,25 @@ const NovoRegistroDialog = ({ open, onOpenChange, turmas, onSaved }: {
     const jobFiles = [...files], jobTitulo = titulo.trim(), jobDesc = descricao.trim() || null;
     const finalTag = tagInput.trim().replace(/^#/, '');
     const jobTags = finalTag && !tags.includes(finalTag) ? [...tags, finalTag] : tags;
-    const sedeId = (() => { try { return JSON.parse(localStorage.getItem('escolinha_active_sede_id') || '"todas"'); } catch { return 'todas'; } })();
-    const sedeNome = (() => { try { return (JSON.parse(localStorage.getItem('escolinha_sedes') || '[]') as { id: string; nome: string }[]).find(s => s.id === sedeId)?.nome; } catch { return undefined; } })();
+    const sedeId = (() => {
+      try {
+        return JSON.parse(localStorage.getItem(getSchoolStorageKey('escolinha_active_sede_id', schoolId)) || '"todas"');
+      } catch {
+        return 'todas';
+      }
+    })();
+    const sedeNome = (() => {
+      try {
+        return (
+          JSON.parse(localStorage.getItem(getSchoolStorageKey('escolinha_sedes', schoolId)) || '[]') as {
+            id: string;
+            nome: string;
+          }[]
+        ).find((s) => s.id === sedeId)?.nome;
+      } catch {
+        return undefined;
+      }
+    })();
     reset(); onOpenChange(false);
     toast.info('Envio iniciado em segundo plano. Pode continuar usando o sistema.');
     runInBackground(jobTitulo, async (setPct) => {

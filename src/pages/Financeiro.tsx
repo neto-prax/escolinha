@@ -9,7 +9,7 @@ import { AsaasBankTab } from '@/components/financeiro/AsaasBankTab';
 import { Lancamento, Orcamento, Salario, Caixa, Cartao, TurmaConfig } from '@/types/finance';
 import { Aluno, Mensalidade } from '@/types/aluno';
 import { getIntegratedLancamentos } from '@/lib/financeUtils';
-import { mockExpenses, mockCaixas, mockCartoes } from '@/data/mockData';
+import { filterRealCaixas, filterRealCartoes } from '@/utils/purgeMockData';
 import { Wallet, Calculator, Users, LayoutDashboard, CreditCard, Landmark } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -31,8 +31,15 @@ const Financeiro = () => {
   const [lancamentosV2Storage, setLancamentosV2Storage] = useLocalStorage<any[]>('escolinha_lancamentos_v2', []);
   const [orcamentos, setOrcamentos] = useLocalStorage<Orcamento[]>('escolinha_orcamentos', []);
   const [salarios, setSalarios] = useLocalStorage<Salario[]>('escolinha_salarios', []);
-  const [caixas, setCaixas] = useLocalStorage<Caixa[]>('escolinha_caixas', mockCaixas);
-  const [cartoes, setCartoes] = useLocalStorage<Cartao[]>('escolinha_cartoes', mockCartoes);
+  const [caixas, setCaixas] = useLocalStorage<Caixa[]>('escolinha_caixas', []);
+  const [cartoes, setCartoes] = useLocalStorage<Cartao[]>('escolinha_cartoes', []);
+
+  useEffect(() => {
+    const reaisCaixas = filterRealCaixas(caixas);
+    if (reaisCaixas.length !== caixas.length) setCaixas(reaisCaixas);
+    const reaisCartoes = filterRealCartoes(cartoes);
+    if (reaisCartoes.length !== cartoes.length) setCartoes(reaisCartoes);
+  }, []);
   const [turmas, setTurmas] = useLocalStorage<TurmaConfig[]>('escolinha_turmas_v3', DEFAULT_TURMAS_CONFIG);
   
   const [categorias, setCategorias] = useLocalStorage<string[]>('escolinha_categorias', [

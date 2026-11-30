@@ -45,11 +45,11 @@ import {
   MetaComercial, 
   MetaTurmaConfig, 
   ComercialLead, 
-  INITIAL_METAS,
   getRealTurmasList,
   matchesTurma,
   getAlunoTurma
 } from '@/types/comercial';
+import { filterRealMetasComerciais } from '@/utils/purgeMockData';
 import { TurmaConfig } from '@/types/finance';
 import { Aluno } from '@/types/aluno';
 import { formatDate } from '@/lib/utils';
@@ -66,12 +66,17 @@ export function MetasTab({ turmas, alunos: alunosProp }: MetasTabProps) {
   const [alunosLocal] = useLocalStorage<Aluno[]>('escolinha_alunos', []);
   const alunos = alunosProp || alunosLocal;
 
-  const [metas, setMetas] = useLocalStorage<MetaComercial[]>('escolinha_comercial_metas_v1', INITIAL_METAS);
+  const [metas, setMetas] = useLocalStorage<MetaComercial[]>('escolinha_comercial_metas_v1', []);
   const [leads] = useLocalStorage<ComercialLead[]>('escolinha_comercial_leads_v1', []);
+
+  React.useEffect(() => {
+    const reais = filterRealMetasComerciais(metas);
+    if (reais.length !== metas.length) setMetas(reais);
+  }, []);
 
   // Período selecionado
   const [selectedMetaId, setSelectedMetaId] = useState<string>(
-    metas[0]?.id || 'meta-2025'
+    metas[0]?.id || ''
   );
 
   // Modal de Configuração de Metas
@@ -101,11 +106,11 @@ export function MetasTab({ turmas, alunos: alunosProp }: MetasTabProps) {
     const found = metas.find((m) => m.id === selectedMetaId) || metas[0];
     if (!found) {
       return {
-        id: 'meta-padrao',
-        anoLetivo: '2025',
-        titulo: 'Campanha de Matrículas 2025',
-        metaMatriculasGlobal: 50,
-        metaRematriculasGlobal: 100,
+        id: 'meta-vazia',
+        anoLetivo: String(new Date().getFullYear()),
+        titulo: 'Nenhuma meta cadastrada',
+        metaMatriculasGlobal: 0,
+        metaRematriculasGlobal: 0,
         ativo: true,
         metasPorTurma: [],
       } as MetaComercial;

@@ -48,7 +48,6 @@ import { BoletoGeradoModal } from '@/components/financeiro/BoletoGeradoModal';
 import { generatePixCopiaECola, openBoletoInNewTab, getBankDisplayName, detectBankFromCaixa } from '@/utils/paymentGenerators';
 import { getActiveBankingGateway, hasCoraCredentials } from '@/services/coraService';
 import { Caixa } from '@/types/finance';
-import { mockCaixas } from '@/data/mockData';
 import { HistoricoFinanceiroTimeline } from '@/components/alunos/HistoricoFinanceiroTimeline';
 import { reconcileAllLancamentosWithAlunos, cleanSpuriousMensalidades } from '@/utils/studentFinanceReconciliation';
 
@@ -63,7 +62,7 @@ type PaymentDetail = {
 
 const Alunos = () => {
   const [turmas, setTurmas] = useLocalStorage<TurmaConfig[]>('escolinha_turmas_v3', DEFAULT_TURMAS_CONFIG);
-  const [caixas] = useLocalStorage<Caixa[]>('escolinha_caixas', mockCaixas);
+  const [caixas] = useLocalStorage<Caixa[]>('escolinha_caixas', []);
   const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' } | null>(null);
   const [alunos, setAlunos] = useLocalStorage<Aluno[]>('escolinha_alunos', []);
   const [mensalidades, setMensalidades] = useLocalStorage<Mensalidade[]>('escolinha_mensalidades', []);
@@ -281,7 +280,7 @@ const Alunos = () => {
             (s.codigo && s.codigo.toLowerCase() === 'pap')
         ) ||
         matrizSede ||
-        sedes[0] || { id: 'sede-matriz', nome: 'Sede Principal (Papagaio)' };
+        sedes[0] || { id: 'sede-1', nome: 'Sede 1' };
 
       const migrationKey = 'escolinha_migrated_alunos_to_papagaio_v2';
       const alreadyMigrated = window.localStorage.getItem(migrationKey);
@@ -426,7 +425,7 @@ const Alunos = () => {
       Bairro: a.bairro || '',
       Cidade: a.cidade || '',
       UF: a.uf || '',
-      Sede: a.unidade || (sedes.find(s => s.id === a.sedeId)?.nome) || 'Sede Principal (Papagaio)',
+      Sede: a.unidade || (sedes.find(s => s.id === a.sedeId)?.nome) || matrizSede?.nome || 'Sede 1',
       Setor: a.setor || '',
       Classe: a.classe || '',
       Turma: a.turma || '',
@@ -2727,7 +2726,7 @@ const Alunos = () => {
                   matricula: matriculaGerada,
                   status: 'Ativo',
                   sedeId: activeSedeId !== 'todas' ? activeSedeId : (matrizSede?.id || 'sede-matriz'),
-                  unidade: activeSede?.nome || matrizSede?.nome || 'Sede Principal (Papagaio)',
+                  unidade: activeSede?.nome || matrizSede?.nome || 'Sede 1',
                   ...extractedData
                 };
                 setAlunos([...alunos, novoAluno]);

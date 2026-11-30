@@ -3,6 +3,7 @@
 import { spawnSync } from 'child_process';
 import http from 'http';
 import path from 'path';
+import readline from 'readline';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,12 +31,59 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Pergunta no terminal se o usuário deseja iniciar o WAKG (s para sim, n para não).
+ */
+function askStartWakg() {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+
+    let settled = false;
+    const finish = (answer) => {
+      if (settled) return;
+      settled = true;
+      rl.close();
+      resolve(answer);
+    };
+
+    rl.on('close', () => finish(false));
+
+    const prompt = () => {
+      rl.question('\x1b[36m[WAKG] Deseja iniciar o servidor WAKG? (s/n): \x1b[0m', (input) => {
+        const normalized = (input || '').trim().toLowerCase();
+        if (normalized === 's' || normalized === 'sim') {
+          finish(true);
+        } else if (normalized === 'n' || normalized === 'nao' || normalized === 'não') {
+          finish(false);
+        } else {
+          console.log('\x1b[33m[WAKG] Resposta inválida. Digite "s" para sim ou "n" para não.\x1b[0m');
+          prompt();
+        }
+      });
+    };
+
+    prompt();
+  });
+}
+
 async function startWakg() {
   // 1. If already active, continue immediately
   const alreadyRunning = await isPortActive(3000);
   if (alreadyRunning) {
     console.log('\x1b[32m[WAKG] ✅ Servidor WAKG já está ativo em http://localhost:3000\x1b[0m');
     return;
+  }
+
+  const autoYes = process.argv.includes('--yes') || process.argv.includes('-y');
+  if (!autoYes) {
+    const shouldStart = await askStartWakg();
+    if (!shouldStart) {
+      console.log('\x1b[33m[WAKG] ⏭️ Inicialização do WAKG ignorada. Continuando...\x1b[0m');
+      return;
+    }
   }
 
   console.log('\x1b[36m[WAKG] 🚀 Iniciando contêineres do WAKG (docker-compose.wa-akg.yml)...\x1b[0m');

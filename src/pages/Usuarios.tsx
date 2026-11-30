@@ -62,6 +62,8 @@ import {
   UserVisibilityConfig,
   getDefaultPermissionsForRoles,
 } from '@/hooks/usePermissions';
+import { isPedagogicalOnlyMode } from '@/utils/schoolMode';
+import Administrativo from '@/pages/Administrativo';
 
 const ROLE_LABELS: Record<AppRole, string> = {
   director: 'Diretor(a)',
@@ -108,7 +110,9 @@ const KPI_SCREENS = [
 ];
 
 const Usuarios = () => {
-  const { user, profile, refreshProfile } = useAuth();
+  const { user, profile, school, refreshProfile } = useAuth();
+  const pedagogicalOnly = isPedagogicalOnlyMode((school?.settings as Record<string, unknown> | null) ?? null);
+  const [usuariosSection, setUsuariosSection] = useState<'usuarios' | 'equipe'>('usuarios');
   const { data: users = [], isLoading } = useUsers();
   const updateProfile = useUpdateProfile();
   const updateRoles = useUpdateUserRoles();
@@ -462,22 +466,49 @@ const Usuarios = () => {
     <div className="space-y-6">
       <PageHeader
         title="Usuários"
-        description="Gerencie os usuários e suas permissões de acesso"
+        description={
+          pedagogicalOnly
+            ? 'Gerencie os usuários, permissões de acesso e a equipe da escola'
+            : 'Gerencie os usuários e suas permissões de acesso'
+        }
       >
-        <div className="flex gap-2">
-          {selectedUserIds.length > 0 && (
-            <Button variant="destructive" onClick={handleBulkDelete}>
-              <Trash2 className="h-4 w-4 mr-2" />
-              Excluir ({selectedUserIds.length})
+        {(!pedagogicalOnly || usuariosSection === 'usuarios') && (
+          <div className="flex gap-2">
+            {selectedUserIds.length > 0 && (
+              <Button variant="destructive" onClick={handleBulkDelete}>
+                <Trash2 className="h-4 w-4 mr-2" />
+                Excluir ({selectedUserIds.length})
+              </Button>
+            )}
+            <Button onClick={() => setIsCreateOpen(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Novo Usuário
             </Button>
-          )}
-          <Button onClick={() => setIsCreateOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Novo Usuário
-          </Button>
-        </div>
+          </div>
+        )}
       </PageHeader>
 
+      {pedagogicalOnly && (
+        <Tabs
+          value={usuariosSection}
+          onValueChange={(value) => setUsuariosSection(value as 'usuarios' | 'equipe')}
+        >
+          <TabsList>
+            <TabsTrigger value="usuarios" className="flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              Usuários & Permissões
+            </TabsTrigger>
+            <TabsTrigger value="equipe" className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4" />
+              Equipe
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+
+      {pedagogicalOnly && usuariosSection === 'equipe' ? (
+        <Administrativo embeddedEquipeOnly />
+      ) : (
       <Card>
         <CardHeader>
           <CardTitle>Lista de Usuários</CardTitle>
@@ -719,6 +750,7 @@ const Usuarios = () => {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Edit Profile Dialog */}
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>

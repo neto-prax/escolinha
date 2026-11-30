@@ -54,6 +54,12 @@ interface UserWithDetails {
 }
 
 const FEATURE_FLAGS = [
+  {
+    key: 'pedagogical_only',
+    label: 'Modo Apenas Pedagógico (Padrão)',
+    description:
+      'Exibe apenas Dashboard, Alunos, Pedagógico, Usuários (com Equipe integrada), Relatórios e Configurações.',
+  },
   { key: 'whatsapp_enabled', label: 'WhatsApp/Mensagens', description: 'Habilita integração com WhatsApp' },
   { key: 'crm_enabled', label: 'CRM de Matrículas', description: 'Habilita o módulo de CRM' },
   { key: 'financial_enabled', label: 'Módulo Financeiro', description: 'Habilita gestão financeira' },
@@ -556,11 +562,22 @@ export default function SuperAdmin() {
         body: { action: 'update_school_settings', schoolId: settingsDialog.id, settings: schoolSettings },
       });
 
-      if (error) throw error;
+      if (error) {
+        // Fallback direto na tabela schools caso a edge function não esteja disponível localmente
+        const { error: directError } = await supabase
+          .from('schools')
+          .update({ settings: schoolSettings as any })
+          .eq('id', settingsDialog.id);
+        if (directError) throw error;
+      }
 
-      toast.success('Configurações salvas com sucesso');
+      toast.success('Configurações da escola salvas com sucesso');
+      const updatedId = settingsDialog.id;
       setSettingsDialog(null);
-      loadData();
+      await loadData();
+      if (localStorage.getItem('super_admin_active_school_id') === updatedId) {
+        await selectSchool(updatedId);
+      }
     } catch (error: any) {
       toast.error('Erro ao salvar configurações: ' + error.message);
     } finally {

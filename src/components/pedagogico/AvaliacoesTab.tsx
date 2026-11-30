@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,10 @@ import {
   Trash2,
   MessageSquare,
   Sparkles,
+  FileEdit,
+  Printer,
+  Copy,
+  Maximize2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDate } from '@/lib/utils';
@@ -32,6 +36,19 @@ import {
   DEFAULT_MATERIAS,
   DEFAULT_CONFIG_ACADEMICA,
 } from '@/types/pedagogico';
+import {
+  AvaliacaoAtividadeDocumento,
+  DEFAULT_FORMATACAO_AVALIACAO_ATIVIDADE,
+  FormatacaoAvaliacaoAtividadeConfig,
+  STORAGE_KEY_AVALIACOES_ATIVIDADES_DOCS,
+  STORAGE_KEY_FORMATACAO_AVALIACOES,
+} from '@/types/avaliacaoAtividade';
+import {
+  AvaliacaoAtividadeBuilderModal,
+  abrirImpressaoDocumento,
+} from '@/components/pedagogico/AvaliacaoAtividadeBuilderModal';
+import { calcularPontuacaoTotal } from '@/utils/avaliacaoAtividadeFormatter';
+import { filterRealAvaliacoes, filterRealPareceres } from '@/utils/purgeMockData';
 
 export interface AvaliacaoItem {
   id: string;
@@ -57,87 +74,32 @@ export interface ParecerAvaliativo {
   dataRegistro: string;
 }
 
-const mockAvaliacoes: AvaliacaoItem[] = [
-  {
-    id: '1',
-    titulo: 'Avaliação Prática de Posicionamento Tático',
-    turma: 'Sub-11 A',
-    disciplina: 'Futebol Tático',
-    bimestre: '1º Bimestre',
-    tipo: 'Avaliação Prática',
-    dataAplicacao: '2026-09-22',
-    pesoMaximo: 10,
-    descricao: 'Avaliação de compactação defensiva e transição rápida de contra-ataque.',
-    status: 'Agendada',
-  },
-  {
-    id: '2',
-    titulo: 'Trabalho Teórico: Regras e Ética Desportiva',
-    turma: 'Sub-13 A',
-    disciplina: 'Preparação Física & Tática',
-    bimestre: '1º Bimestre',
-    tipo: 'Trabalho em Grupo',
-    dataAplicacao: '2026-09-18',
-    pesoMaximo: 10,
-    descricao: 'Elaboração de cartaz e resumo sobre fair play e trabalho em equipe.',
-    status: 'Em Andamento',
-  },
-  {
-    id: '3',
-    titulo: 'Simulado Diagnóstico de Coordenação Motora',
-    turma: 'Sub-9 A',
-    disciplina: 'Desenvolvimento Motor',
-    bimestre: '1º Bimestre',
-    tipo: 'Diagnóstica',
-    dataAplicacao: '2026-09-10',
-    pesoMaximo: 10,
-    descricao: 'Circuito com obstáculos para aferição de agilidade e equilíbrio.',
-    status: 'Concluída',
-  },
-];
-
-const mockPareceres: ParecerAvaliativo[] = [
-  {
-    id: '1',
-    alunoNome: 'Gabriel Santos',
-    turma: 'Sub-11 A',
-    disciplina: 'Futebol Tático',
-    bimestre: '1º Bimestre',
-    nivelDesempenho: 'Excelente',
-    parecerDescritivo: 'Demonstrou altíssima compreensão das orientações táticas e postura de liderança positiva perante os colegas.',
-    dataRegistro: '2026-09-12',
-  },
-  {
-    id: '2',
-    alunoNome: 'Lucas Oliveira',
-    turma: 'Sub-11 A',
-    disciplina: 'Futebol Tático',
-    bimestre: '1º Bimestre',
-    nivelDesempenho: 'Em Desenvolvimento',
-    parecerDescritivo: 'Tem evoluído no domínio de bola, necessitando maior atenção na recomposição defensiva sem a posse da bola.',
-    dataRegistro: '2026-09-11',
-  },
-  {
-    id: '3',
-    alunoNome: 'Matheus Pereira',
-    turma: 'Sub-13 A',
-    disciplina: 'Preparação Física & Tática',
-    bimestre: '1º Bimestre',
-    nivelDesempenho: 'Excelente',
-    parecerDescritivo: 'Excelente vigor físico, pontualidade exemplar e alta capacidade de retenção dos conteúdos apresentados.',
-    dataRegistro: '2026-09-08',
-  },
-];
-
 export const AvaliacoesTab: React.FC = () => {
   const [turmasPedagogico] = useLocalStorage<TurmaPedagogica[]>('escolinha_turmas_pedagogico_v1', DEFAULT_TURMAS_PEDAGOGICO);
   const [materias] = useLocalStorage<Materia[]>('escolinha_materias_v1', DEFAULT_MATERIAS);
   const [configAcademica] = useLocalStorage<ConfiguracaoAcademica>('escolinha_config_academica_v1', DEFAULT_CONFIG_ACADEMICA);
 
-  const [avaliacoes, setAvaliacoes] = useLocalStorage<AvaliacaoItem[]>('escolinha_avaliacoes_v1', mockAvaliacoes);
-  const [pareceres, setPareceres] = useLocalStorage<ParecerAvaliativo[]>('escolinha_pareceres_v1', mockPareceres);
+  const [avaliacoes, setAvaliacoes] = useLocalStorage<AvaliacaoItem[]>('escolinha_avaliacoes_v1', []);
+  const [pareceres, setPareceres] = useLocalStorage<ParecerAvaliativo[]>('escolinha_pareceres_v1', []);
 
-  const [activeSubTab, setActiveSubTab] = useState<'planejamento' | 'pareceres'>('planejamento');
+  useEffect(() => {
+    const realAv = filterRealAvaliacoes(avaliacoes);
+    if (realAv.length !== avaliacoes.length) setAvaliacoes(realAv);
+    const realPar = filterRealPareceres(pareceres);
+    if (realPar.length !== pareceres.length) setPareceres(realPar);
+  }, []);
+  const [documentosForms, setDocumentosForms] = useLocalStorage<AvaliacaoAtividadeDocumento[]>(
+    STORAGE_KEY_AVALIACOES_ATIVIDADES_DOCS,
+    []
+  );
+  const [formatacaoDocs] = useLocalStorage<FormatacaoAvaliacaoAtividadeConfig>(
+    STORAGE_KEY_FORMATACAO_AVALIACOES,
+    DEFAULT_FORMATACAO_AVALIACAO_ATIVIDADE
+  );
+
+  const [activeSubTab, setActiveSubTab] = useState<'planejamento' | 'formularios' | 'pareceres'>('planejamento');
+  const [isBuilderOpen, setIsBuilderOpen] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<AvaliacaoAtividadeDocumento | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTurma, setSelectedTurma] = useState('todas');
   const [selectedBimestre, setSelectedBimestre] = useState('todos');
@@ -177,6 +139,43 @@ export const AvaliacoesTab: React.FC = () => {
     const matchesBimestre = selectedBimestre === 'todos' || item.bimestre === selectedBimestre;
     return matchesSearch && matchesTurma && matchesBimestre;
   });
+
+  // Filtragem Avaliações Criadas (Formulário Google Forms)
+  const filteredAvaliacoesForms = documentosForms.filter((doc) => {
+    if (doc.categoria !== 'avaliacao') return false;
+    const matchesSearch =
+      doc.titulo.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      doc.disciplina.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesTurma = selectedTurma === 'todas' || doc.turma === selectedTurma;
+    const matchesBimestre = selectedBimestre === 'todos' || doc.bimestre === selectedBimestre;
+    return matchesSearch && matchesTurma && matchesBimestre;
+  });
+
+  const handleSaveAvaliacaoForm = (doc: AvaliacaoAtividadeDocumento) => {
+    setDocumentosForms((prev) => {
+      const exists = prev.some((d) => d.id === doc.id);
+      return exists ? prev.map((d) => (d.id === doc.id ? doc : d)) : [doc, ...prev];
+    });
+    toast.success(editingDoc ? 'Avaliação atualizada com sucesso!' : 'Avaliação criada com sucesso!');
+    setActiveSubTab('formularios');
+  };
+
+  const handleDuplicateAvaliacaoForm = (doc: AvaliacaoAtividadeDocumento) => {
+    const copia: AvaliacaoAtividadeDocumento = {
+      ...doc,
+      id: `doc-${Date.now()}`,
+      titulo: `${doc.titulo} (Cópia)`,
+      criadoEm: new Date().toISOString(),
+      atualizadoEm: new Date().toISOString(),
+    };
+    setDocumentosForms((prev) => [copia, ...prev]);
+    toast.success('Avaliação duplicada.');
+  };
+
+  const handleDeleteAvaliacaoForm = (id: string) => {
+    setDocumentosForms((prev) => prev.filter((d) => d.id !== id));
+    toast.success('Avaliação removida.');
+  };
 
   // Filtragem Pareceres
   const filteredPareceres = pareceres.filter((item) => {
@@ -357,19 +356,30 @@ export const AvaliacoesTab: React.FC = () => {
           <CardContent className="pt-2">
             <div className="flex flex-wrap gap-2">
               <Button
-                onClick={() => setIsModalAvaliacaoOpen(true)}
+                onClick={() => {
+                  setEditingDoc(null);
+                  setIsBuilderOpen(true);
+                }}
                 size="sm"
                 className="bg-purple-600 hover:bg-purple-700 text-white text-xs gap-1.5"
               >
-                <Plus className="h-3.5 w-3.5" /> Nova Avaliação
+                <FileEdit className="h-3.5 w-3.5" /> Criar Avaliação
+              </Button>
+              <Button
+                onClick={() => setIsModalAvaliacaoOpen(true)}
+                size="sm"
+                variant="outline"
+                className="text-xs gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Agendar
               </Button>
               <Button
                 onClick={() => setIsModalParecerOpen(true)}
                 size="sm"
                 variant="outline"
-                className="text-xs gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50"
+                className="text-xs gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50"
               >
-                <Plus className="h-3.5 w-3.5" /> Lançar Parecer
+                <Plus className="h-3.5 w-3.5" /> Parecer
               </Button>
             </div>
           </CardContent>
@@ -389,6 +399,17 @@ export const AvaliacoesTab: React.FC = () => {
             }`}
           >
             <Calendar className="h-3.5 w-3.5" /> Quadro de Avaliações ({filteredAvaliacoes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('formularios')}
+            className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'formularios'
+                ? 'bg-white text-purple-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileEdit className="h-3.5 w-3.5" /> Avaliações Criadas ({filteredAvaliacoesForms.length})
           </button>
           <button
             type="button"
@@ -534,6 +555,116 @@ export const AvaliacoesTab: React.FC = () => {
           itemName="avaliações"
         />
       </div>
+      )}
+
+      {/* Sub-tab 1.5: Avaliações Criadas (Construtor estilo Google Forms) */}
+      {activeSubTab === 'formularios' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredAvaliacoesForms.length === 0 ? (
+            <div className="col-span-full text-center py-12 bg-white rounded-xl border border-dashed border-slate-200 text-slate-500">
+              <FileEdit className="h-10 w-10 mx-auto text-slate-300 mb-2" />
+              <p className="font-semibold text-sm">Nenhuma avaliação montada com questões ainda.</p>
+              <p className="text-xs text-slate-400 mt-1">
+                Clique em <strong>Criar Avaliação</strong> para montar uma prova com título e questões.
+              </p>
+              <Button
+                size="sm"
+                className="mt-3 bg-purple-600 hover:bg-purple-700 text-white text-xs"
+                onClick={() => {
+                  setEditingDoc(null);
+                  setIsBuilderOpen(true);
+                }}
+              >
+                <FileEdit className="h-3.5 w-3.5 mr-1.5" /> Criar Primeira Avaliação
+              </Button>
+            </div>
+          ) : (
+            filteredAvaliacoesForms.map((doc) => {
+              const totalPts = calcularPontuacaoTotal(doc.questoes);
+              return (
+                <Card key={doc.id} className="border-slate-200 hover:border-purple-300 transition-all shadow-sm">
+                  <CardHeader className="pb-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <Badge variant="outline" className="text-[10px] text-purple-700 bg-purple-50 border-purple-200">
+                            {doc.turma}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px] text-blue-700 bg-blue-50 border-blue-200">
+                            {doc.disciplina}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px] text-slate-600 bg-slate-50">
+                            {doc.questoes.length} questão(ões)
+                          </Badge>
+                          {doc.paginaInteira && (
+                            <Badge className="text-[10px] bg-amber-100 text-amber-800 border-amber-300 gap-1">
+                              <Maximize2 className="h-2.5 w-2.5" /> Página Inteira
+                            </Badge>
+                          )}
+                        </div>
+                        <CardTitle className="text-base font-bold text-slate-800">{doc.titulo}</CardTitle>
+                      </div>
+                      {totalPts > 0 && (
+                        <Badge variant="secondary" className="text-[10px] font-bold shrink-0">
+                          {totalPts} pts
+                        </Badge>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-2 pb-3 text-xs text-slate-600">
+                    <div className="text-[11px] text-slate-500">
+                      {doc.bimestre} • Data: {formatDate(doc.dataAplicacao)}
+                    </div>
+                    {doc.instrucoes && (
+                      <p className="text-xs text-slate-500 line-clamp-2 bg-slate-50 p-2 rounded border border-slate-100">
+                        {doc.instrucoes}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-end gap-1 pt-2 border-t border-slate-100">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-slate-700 hover:bg-slate-100"
+                        onClick={() => abrirImpressaoDocumento(doc, formatacaoDocs, false)}
+                      >
+                        <Printer className="h-3.5 w-3.5 mr-1" /> Imprimir / PDF
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-blue-600 hover:bg-blue-50"
+                        onClick={() => {
+                          setEditingDoc(doc);
+                          setIsBuilderOpen(true);
+                        }}
+                      >
+                        <FileEdit className="h-3.5 w-3.5 mr-1" /> Editar
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-slate-400 hover:text-slate-700"
+                        onClick={() => handleDuplicateAvaliacaoForm(doc)}
+                        title="Duplicar"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                        onClick={() => handleDeleteAvaliacaoForm(doc.id)}
+                        title="Excluir"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
       )}
 
       {/* Sub-tab 2: Pareceres Descritivos dos Alunos */}
@@ -869,6 +1000,17 @@ export const AvaliacoesTab: React.FC = () => {
           </form>
         </DialogContent>
       </Dialog>
+      {/* Modal Construtor de Avaliação (estilo Google Forms) */}
+      <AvaliacaoAtividadeBuilderModal
+        open={isBuilderOpen}
+        onOpenChange={setIsBuilderOpen}
+        categoria="avaliacao"
+        initialDoc={editingDoc}
+        defaultTurma={selectedTurma !== 'todas' ? selectedTurma : defaultTurmaNome}
+        defaultDisciplina={defaultDisciplinaNome}
+        defaultBimestre={selectedBimestre !== 'todos' ? selectedBimestre : defaultCicloNome}
+        onSave={handleSaveAvaliacaoForm}
+      />
     </div>
   );
 };

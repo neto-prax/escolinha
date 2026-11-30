@@ -1,12 +1,12 @@
 import { useMemo, useEffect, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import { Sede } from '@/types/sede';
+import { DEFAULT_SEDES, Sede } from '@/types/sede';
 import { useAuth } from '@/contexts/AuthContext';
 import { AllUserPermissions } from '@/hooks/usePermissions';
 import { toast } from 'sonner';
 
 export function useSedes() {
-  const [sedes, setSedes] = useLocalStorage<Sede[]>('escolinha_sedes', []);
+  const [sedes, setSedes] = useLocalStorage<Sede[]>('escolinha_sedes', DEFAULT_SEDES);
   const [storedActiveSedeId, setStoredActiveSedeId] = useLocalStorage<string>('escolinha_active_sede_id', 'todas');
   const [permissionsStore] = useLocalStorage<AllUserPermissions>('escolinha_user_permissions_v2', {});
 
@@ -265,8 +265,7 @@ export interface ResolveSedeParams {
 
 /**
  * Resolve o sedeId e o nome da unidade para importação ou cadastro de alunos.
- * Mapeia termos flexíveis como "Papagaio", "PAP", "Sede Papagaio", "Senador", etc.
- * Padrão da instituição: Sede Principal (Papagaio).
+ * Padrão institucional genérico: Sede Matriz (ou Sede 1 quando não houver sedes configuradas).
  */
 export function resolveSedeFromImport({
   rawSede,
@@ -274,18 +273,12 @@ export function resolveSedeFromImport({
   activeSede,
   matrizSede,
 }: ResolveSedeParams): { sedeId: string; unidade: string } {
-  // Localiza a sede Papagaio
-  const papagaioSede =
-    sedes.find(
-      (s) =>
-        s.nome.toLowerCase().includes('papagaio') ||
-        (s.codigo && s.codigo.toLowerCase() === 'pap')
-    ) ||
+  const sedePrincipal =
     matrizSede ||
     sedes.find((s) => s.tipo === 'Matriz') ||
     sedes[0] || {
-      id: 'sede-matriz',
-      nome: 'Sede Principal (Papagaio)',
+      id: 'sede-1',
+      nome: 'Sede 1',
     };
 
   if (rawSede !== undefined && rawSede !== null && String(rawSede).trim() !== '') {
@@ -308,11 +301,6 @@ export function resolveSedeFromImport({
         (s.codigo && clean.includes(s.codigo.toLowerCase()))
     );
     if (partial) return { sedeId: partial.id, unidade: partial.nome };
-
-    // 3. Menção explícita a Papagaio
-    if (clean.includes('papagaio') || clean === 'pap') {
-      return { sedeId: papagaioSede.id, unidade: papagaioSede.nome };
-    }
   }
 
   // Se não foi informada sede na linha:
@@ -321,6 +309,6 @@ export function resolveSedeFromImport({
     return { sedeId: activeSede.id, unidade: activeSede.nome };
   }
 
-  // Fallback padrão institucional: Sede Papagaio
-  return { sedeId: papagaioSede.id, unidade: papagaioSede.nome };
+  // Fallback padrão: sede matriz configurada (ou Sede 1)
+  return { sedeId: sedePrincipal.id, unidade: sedePrincipal.nome };
 }

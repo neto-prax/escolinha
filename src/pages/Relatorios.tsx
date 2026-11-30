@@ -7,12 +7,12 @@ import { Label } from '@/components/ui/label';
 import { FileText, Download, TrendingUp, TrendingDown, Landmark, Users, AlertCircle, PieChart, CheckCircle, Clock, GraduationCap } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { mockCaixas } from '@/data/mockData';
 import { toast } from 'sonner';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { Aluno, Mensalidade } from '@/types/aluno';
-import { Lancamento, Caixa } from '@/types/finance';
+import { Lancamento, Caixa, Orcamento } from '@/types/finance';
 import { formatDate } from '@/lib/utils';
+import { aggregateSaidasPorOrcamento, filterRealCaixas } from '@/utils/purgeMockData';
 
 import { useSedes } from '@/hooks/useSedes';
 
@@ -24,7 +24,9 @@ const Relatorios = () => {
   const [rawAlunos] = useLocalStorage<Aluno[]>('escolinha_alunos', []);
   const [rawMensalidades] = useLocalStorage<Mensalidade[]>('escolinha_mensalidades', []);
   const [rawLancamentosStorage] = useLocalStorage<any[]>('escolinha_lancamentos', []);
-  const [caixas] = useLocalStorage<Caixa[]>('escolinha_caixas', mockCaixas);
+  const [rawCaixas] = useLocalStorage<Caixa[]>('escolinha_caixas', []);
+  const caixas = useMemo(() => filterRealCaixas(rawCaixas), [rawCaixas]);
+  const [orcamentos] = useLocalStorage<Orcamento[]>('escolinha_orcamentos', []);
   const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
 
   const alunos = useMemo(() => {
@@ -98,7 +100,7 @@ const Relatorios = () => {
     const periodo = getFilteredData(lancamentos);
     if (periodo.length === 0) return toast.error("Nenhum lançamento no período.");
 
-    const listaCaixas: Caixa[] = caixas.length ? caixas : mockCaixas;
+    const listaCaixas: Caixa[] = caixas;
     const body = listaCaixas.map(c => {
       const doCaixa = periodo.filter(e => e.caixaId === c.id);
       const entradas = doCaixa.filter(e => e.tipo === 'Entrada').reduce((acc, curr) => acc + Number(curr.valor || 0), 0);
@@ -162,12 +164,18 @@ const Relatorios = () => {
   };
 
   const exportOrcamentos = () => {
-    const body = [
-      ['Marketing', formatCurrency(5000), formatCurrency(1500), formatCurrency(3500)],
-      ['Eventos Escolares', formatCurrency(10000), formatCurrency(8500), formatCurrency(1500)],
-      ['Manutenção Predial', formatCurrency(15000), formatCurrency(2300), formatCurrency(12700)],
-    ];
-    generatePDF("Saídas Agrupadas por Orçamento", [['Orçamento', 'Valor Previsto', 'Valor Realizado', 'Saldo Restante']], body);
+    const periodo = getFilteredData(lancamentos);
+    const resumo = aggregateSaidasPorOrcamento(periodo, orcamentos);
+    if (resumo.length === 0) {
+      return toast.error('Nenhum orçamento ou saída registrada no período.');
+    }
+    const body = resumo.map((r) => [
+      r.categoria,
+      formatCurrency(r.valorPrevisto),
+      formatCurrency(r.valorRealizado),
+      formatCurrency(r.saldoRestante),
+    ]);
+    generatePDF("Saídas Agrupadas por Orçamento", [['Orçamento / Categoria', 'Valor Previsto', 'Valor Realizado', 'Saldo Restante']], body);
   };
 
   const exportMensalidadesRecebidas = () => {

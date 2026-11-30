@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import {
   DEFAULT_CONFIG_ACADEMICA,
 } from '@/types/pedagogico';
 import { calculateMedia as calcMediaCore, getAcademicStatus } from '@/utils/academicCalculations';
+import { filterRealNotas } from '@/utils/purgeMockData';
 
 export interface NotaAluno {
   id: string;
@@ -31,48 +32,17 @@ export interface NotaAluno {
   parecerPedagogico?: string;
 }
 
-const mockNotas: NotaAluno[] = [
-  {
-    id: '1',
-    alunoNome: 'Gabriel Santos',
-    turma: 'Sub-11 A',
-    bimestre: '1º Bimestre',
-    disciplina: 'Futebol Tático',
-    notaAvaliacao1: 8.5,
-    notaAvaliacao2: 9.0,
-    notaExame: 8.8,
-    parecerPedagogico: 'Ótima evolução técnica e excelente liderança em campo.',
-  },
-  {
-    id: '2',
-    alunoNome: 'Lucas Oliveira',
-    turma: 'Sub-11 A',
-    bimestre: '1º Bimestre',
-    disciplina: 'Futebol Tático',
-    notaAvaliacao1: 6.0,
-    notaAvaliacao2: 5.5,
-    notaExame: 6.5,
-    parecerPedagogico: 'Necessita reforço na parte de movimentação sem bola.',
-  },
-  {
-    id: '3',
-    alunoNome: 'Matheus Pereira',
-    turma: 'Sub-13 A',
-    bimestre: '1º Bimestre',
-    disciplina: 'Preparação Física & Tática',
-    notaAvaliacao1: 9.5,
-    notaAvaliacao2: 9.8,
-    notaExame: 9.5,
-    parecerPedagogico: 'Excelente condicionamento físico e aproveitamento de passe.',
-  },
-];
-
 export const NotasTab: React.FC = () => {
   const [turmasPedagogico] = useLocalStorage<TurmaPedagogica[]>('escolinha_turmas_pedagogico_v1', DEFAULT_TURMAS_PEDAGOGICO);
   const [materias] = useLocalStorage<Materia[]>('escolinha_materias_v1', DEFAULT_MATERIAS);
   const [configAcademica] = useLocalStorage<ConfiguracaoAcademica>('escolinha_config_academica_v1', DEFAULT_CONFIG_ACADEMICA);
 
-  const [notasList, setNotasList] = useLocalStorage<NotaAluno[]>('escolinha_notas_alunos', mockNotas);
+  const [notasList, setNotasList] = useLocalStorage<NotaAluno[]>('escolinha_notas_alunos', []);
+
+  useEffect(() => {
+    const reais = filterRealNotas(notasList);
+    if (reais.length !== notasList.length) setNotasList(reais);
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTurma, setSelectedTurma] = useState('todas');
   const [selectedBimestre, setSelectedBimestre] = useState('todos');

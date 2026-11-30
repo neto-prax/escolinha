@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { getSchoolStorageKey, loadCloudState, saveCloudState } from '@/lib/cloudState';
 
-/** Estado persistente e isolado para a escola autenticada. */
+/** Estado persistente e estritamente isolado por escola autenticada (multi-tenant). */
 export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((val: T) => T)) => void] {
   const { profile, school } = useAuth();
-  const schoolId = profile?.school_id ?? school?.id ?? null;
-  const scopedKey = schoolId ? getSchoolStorageKey(key, schoolId) : key;
+  // Prioriza sempre a escola ativa (school?.id) para impedir vazamento quando o SuperAdmin alterna de escola
+  const schoolId = school?.id ?? profile?.school_id ?? null;
+  const scopedKey = schoolId ? getSchoolStorageKey(key, schoolId) : null;
   const [storedValue, setStoredValue] = useState<T>(() => {
     try {
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && scopedKey) {
         const cached = window.localStorage.getItem(scopedKey);
         if (cached !== null) {
           return JSON.parse(cached) as T;
@@ -33,8 +34,10 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
       latestValue.current = valueToStore;
       setStoredValue(valueToStore);
       setValueScope(scopedKey);
-      
-      // Salva apenas na chave isolada por escola
+
+      if (!scopedKey || !schoolId) return;
+
+      // Salva estritamente na chave isolada por escola
       window.localStorage.setItem(scopedKey, JSON.stringify(valueToStore));
       window.localStorage.setItem(`${scopedKey}_updated_at`, String(Date.now()));
 
@@ -42,17 +45,15 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
         detail: { key: scopedKey, newValue: valueToStore },
       }));
 
-      if (schoolId) {
-        if (saveTimer.current) clearTimeout(saveTimer.current);
-        const targetSchoolId = schoolId;
-        const targetScope = scopedKey;
-        saveTimer.current = setTimeout(() => {
-          saveTimer.current = null;
-          if (activeScope.current === targetScope) {
-            void saveCloudState(key, valueToStore, targetSchoolId);
-          }
-        }, 150);
-      }
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      const targetSchoolId = schoolId;
+      const targetScope = scopedKey;
+      saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
+        if (activeScope.current === targetScope) {
+          void saveCloudState(key, valueToStore, targetSchoolId);
+        }
+      }, 150);
     } catch (error) {
       console.warn(`Erro ao salvar "${scopedKey}":`, error);
     }
@@ -60,6 +61,13 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
 
   useEffect(() => {
     activeScope.current = scopedKey;
+
+    if (!scopedKey || !schoolId) {
+      latestValue.current = initialValue;
+      setStoredValue(initialValue);
+      setValueScope(null);
+      return;
+    }
 
     let cancelled = false;
 
@@ -81,8 +89,8 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
       setStoredValue(localValue);
       setValueScope(scopedKey);
 
-      // Consulta estado na nuvem
-      const remote = await loadCloudState<T>(key, schoolId ?? undefined);
+      // Consulta estado na nuvem estritamente para esta escola
+      const remote = await loadCloudState<T>(key, schoolId);
       if (cancelled) return;
 
       if (remote && remote.data !== undefined && remote.data !== null) {
@@ -93,22 +101,17 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
 
         let finalValue = remoteData;
 
-        // Proteção contra perda de dados em coleções (ex: alunos adicionados localmente)
-        if (Array.isArray(localValue) && Array.isArray(remoteData)) {
-          const remoteIds = new Set(remoteData.map((item: any) => item?.id).filter(Boolean));
-          const localOnly = localValue.filter((item: any) => item?.id && !remoteIds.has(item.id));
-          
-          if (localOnly.length > 0) {
-            // Preserva e mescla cadastros feitos localmente com os da nuvem
-            finalValue = [...remoteData, ...localOnly] as unknown as T;
-            void saveCloudState(key, finalValue, schoolId ?? undefined);
-          } else if (hasLocal && localUpdatedAt > remoteUpdatedAt && localValue.length >= remoteData.length) {
+        // Se a nuvem é mais recente (ex: após limpeza operacional), prevalece a nuvem
+        if (hasLocal && localUpdatedAt > remoteUpdatedAt) {
+          if (Array.isArray(localValue) && Array.isArray(remoteData)) {
+            const remoteIds = new Set(remoteData.map((item: any) => item?.id).filter(Boolean));
+            const localOnly = localValue.filter((item: any) => item?.id && !remoteIds.has(item.id));
+            finalValue = localOnly.length > 0 ? ([...remoteData, ...localOnly] as unknown as T) : localValue;
+            void saveCloudState(key, finalValue, schoolId);
+          } else {
             finalValue = localValue;
-            void saveCloudState(key, finalValue, schoolId ?? undefined);
+            void saveCloudState(key, finalValue, schoolId);
           }
-        } else if (hasLocal && localUpdatedAt > remoteUpdatedAt) {
-          finalValue = localValue;
-          void saveCloudState(key, finalValue, schoolId ?? undefined);
         }
 
         latestValue.current = finalValue;
@@ -124,8 +127,8 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
       }
 
       const scopedLocal = window.localStorage.getItem(scopedKey);
-      if (scopedLocal !== null && schoolId) {
-        void saveCloudState(key, JSON.parse(scopedLocal), schoolId ?? undefined);
+      if (scopedLocal !== null) {
+        void saveCloudState(key, JSON.parse(scopedLocal), schoolId);
       }
     };
 

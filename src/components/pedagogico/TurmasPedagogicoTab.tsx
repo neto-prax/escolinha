@@ -77,6 +77,15 @@ import {
 import { toast } from 'sonner';
 import { AnoLetivoSelector } from '@/components/pedagogico/AnoLetivoSelector';
 import { TutorialTour, TutorialButton } from '@/components/common/TutorialTour';
+import {
+  MapaPadroesHorarioSegmento,
+  STORAGE_KEY_HORARIOS_SEGMENTO,
+  resolverIntervalosPadraoParaTurma,
+} from '@/utils/horariosSegmento';
+import { CriarTurmasEmMassaModal } from '@/components/pedagogico/CriarTurmasEmMassaModal';
+import { BulkTurmaDraft, buildBulkTurmasResult } from '@/utils/bulkTurmas';
+import { useAuth } from '@/contexts/AuthContext';
+import { isPedagogicalOnlyMode } from '@/utils/schoolMode';
 
 function addMinutesToTime(timeStr: string, minutesToAdd: number): string {
   const cleaned = timeStr.replace(/[^\d:]/g, '');
@@ -104,6 +113,10 @@ export const TurmasPedagogicoTab: React.FC = () => {
   const [mensalidades, setMensalidades] = useLocalStorage<Mensalidade[]>('escolinha_mensalidades', []);
   const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
   const [materias] = useLocalStorage<Materia[]>('escolinha_materias_v1', DEFAULT_MATERIAS);
+  const [padroesSegmento] = useLocalStorage<MapaPadroesHorarioSegmento>(
+    STORAGE_KEY_HORARIOS_SEGMENTO,
+    {}
+  );
 
   // Estados para Modal de Ver Alunos da Turma
   const [selectedTurmaParaAlunos, setSelectedTurmaParaAlunos] = useState<TurmaPedagogica | null>(null);
@@ -127,8 +140,12 @@ export const TurmasPedagogicoTab: React.FC = () => {
   );
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
 
+  const { school } = useAuth();
+  const pedagogicalOnly = isPedagogicalOnlyMode(school?.settings);
+
   // Estados de Modais
   const [isTurmaModalOpen, setIsTurmaModalOpen] = useState(false);
+  const [isBulkCreateOpen, setIsBulkCreateOpen] = useState(false);
   const [editingTurma, setEditingTurma] = useState<TurmaPedagogica | null>(null);
 
   // Form State Turma
@@ -185,6 +202,35 @@ export const TurmasPedagogicoTab: React.FC = () => {
       }
     }
   }, []);
+
+  // Criação em massa de turmas escolhidas e editadas pelo usuário
+  const handleConfirmBulkTurmas = (drafts: BulkTurmaDraft[]) => {
+    const result = buildBulkTurmasResult(
+      drafts,
+      turmasPedagogico,
+      turmasGlobais,
+      turmasExcluidas,
+      padroesSegmento
+    );
+
+    if (result.createdCount === 0) {
+      toast.info(
+        result.skippedCount > 0
+          ? 'Todas as turmas selecionadas já existem para o ano letivo informado.'
+          : 'Nenhuma turma selecionada para criação.'
+      );
+      return;
+    }
+
+    setTurmasPedagogico(result.updatedTurmasPedagogico);
+    setTurmasGlobais(result.updatedTurmasGlobais);
+    setTurmasExcluidas(result.updatedTurmasExcluidas);
+
+    toast.success(
+      `${result.createdCount} turma(s) criada(s) em massa com sucesso!` +
+        (result.skippedCount > 0 ? ` (${result.skippedCount} já existente(s) mantida(s))` : '')
+    );
+  };
 
   // Sincronização manual completa respeitando exclusões do usuário
   const handleSyncCompleto = () => {
@@ -494,7 +540,7 @@ export const TurmasPedagogicoTab: React.FC = () => {
         observacoes: formObservacoes.trim(),
         gradeHoraria: {
           dias: DIAS_SEMANA_PADRAO,
-          intervalos: INTERVALOS_PADRAO,
+          intervalos: resolverIntervalosPadraoParaTurma(formSetor, formTurno, padroesSegmento, formAnoLetivo),
           slots: {},
         },
       };
@@ -1068,6 +1114,15 @@ export const TurmasPedagogicoTab: React.FC = () => {
             Separar Fundamental 1 e 2
           </Button>
           <Button
+            variant="outline"
+            onClick={() => setIsBulkCreateOpen(true)}
+            className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
+            title="Escolha e edite todas as séries, letras, turnos e vagas de uma só vez"
+          >
+            <Layers size={15} className="text-indigo-600" />
+            Criar em Massa
+          </Button>
+          <Button
             data-tour="btn-nova-turma"
             onClick={handleOpenNewTurma}
             className="bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-sm"
@@ -1131,8 +1186,16 @@ export const TurmasPedagogicoTab: React.FC = () => {
             <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
               <Button
                 size="sm"
+                onClick={() => setIsBulkCreateOpen(true)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs flex items-center gap-1.5 shadow-sm"
+              >
+                <Layers size={14} /> Criar Turmas em Massa (Escolher e Editar Todas)
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={handleOpenNewTurma}
-                className="bg-purple-600 hover:bg-purple-700 text-white text-xs flex items-center gap-1.5 shadow-sm"
+                className="border-purple-300 text-purple-700 hover:bg-purple-50 text-xs flex items-center gap-1.5 shadow-xs"
               >
                 <Plus size={14} /> Nova Turma {anoLetivoAtivo !== 'todos' ? `em ${anoLetivoAtivo}` : ''}
               </Button>
@@ -2456,6 +2519,15 @@ export const TurmasPedagogicoTab: React.FC = () => {
             setTurmasGlobais(updatedTurmas);
           }
         }}
+      />
+
+      {/* Modal de Criação e Edição em Massa de Turmas */}
+      <CriarTurmasEmMassaModal
+        open={isBulkCreateOpen}
+        onOpenChange={setIsBulkCreateOpen}
+        anoLetivoDefault={anoLetivoAtivo}
+        pedagogicalOnly={pedagogicalOnly}
+        onConfirm={handleConfirmBulkTurmas}
       />
 
       {/* Passo a Passo Interativo / Tutorial */}

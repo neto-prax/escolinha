@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
+import { isPedagogicalOnlyMode, resolveDashboardViewForSchoolMode } from '@/utils/schoolMode';
 import { ROLE_LABELS, AppRole } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
@@ -57,20 +58,28 @@ const Dashboard = () => {
   const isDirectorOrAdmin =
     roles.includes('director') || roles.includes('admin') || roles.length === 0;
 
+  const pedagogicalOnly = isPedagogicalOnlyMode(school?.settings);
+
   const defaultView: DashboardViewType = useMemo(() => {
+    if (pedagogicalOnly) return 'teacher';
     if (primaryRole === 'teacher' && !isDirectorOrAdmin) return 'teacher';
     if (primaryRole === 'secretary' && !isDirectorOrAdmin) return 'secretary';
     if (isTeacher && !isSecretary && !isDirectorOrAdmin) return 'teacher';
     if (isSecretary && !isTeacher && !isDirectorOrAdmin) return 'secretary';
     return 'general';
-  }, [primaryRole, isTeacher, isSecretary, isDirectorOrAdmin]);
+  }, [pedagogicalOnly, primaryRole, isTeacher, isSecretary, isDirectorOrAdmin]);
 
   const [activeDashboardView, setActiveDashboardView] = useState<DashboardViewType>(defaultView);
 
-  // Sincroniza se o cargo mudar
+  // Sincroniza se o cargo ou modo da escola mudar
   useEffect(() => {
     setActiveDashboardView(defaultView);
   }, [defaultView]);
+
+  const effectiveDashboardView: DashboardViewType = resolveDashboardViewForSchoolMode(
+    activeDashboardView,
+    school?.settings
+  );
 
   const { activeSedeId, isItemInActiveSede } = useSedes();
 
@@ -175,14 +184,17 @@ const Dashboard = () => {
     : 'Boa noite';
 
   const viewSubtitle = useMemo(() => {
-    if (activeDashboardView === 'teacher') {
+    if (pedagogicalOnly) {
+      return `Painel Pedagógico • Calendário, Turmas e Atividades${school ? ` • ${school.name}` : ''}`;
+    }
+    if (effectiveDashboardView === 'teacher') {
       return 'Painel do Professor • Calendário e Lista de Atividades';
     }
-    if (activeDashboardView === 'secretary') {
+    if (effectiveDashboardView === 'secretary') {
       return 'Central da Secretaria • Gestão de Matrículas e Documentos';
     }
     return `${primaryRole ? ROLE_LABELS[primaryRole] : 'Diretoria'} ${school ? `• ${school.name}` : ''}`;
-  }, [activeDashboardView, primaryRole, school]);
+  }, [pedagogicalOnly, effectiveDashboardView, primaryRole, school]);
 
   return (
     <div className="space-y-6">
@@ -198,15 +210,15 @@ const Dashboard = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Seletor de Visão para Diretores, Administradores ou Usuários com múltiplos perfis */}
-          {(isDirectorOrAdmin || (isTeacher && isSecretary)) && (
+          {/* Seletor de Visão para Diretores, Administradores ou Usuários com múltiplos perfis (oculto no Modo Pedagógico) */}
+          {!pedagogicalOnly && (isDirectorOrAdmin || (isTeacher && isSecretary)) && (
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <Button
-                variant={activeDashboardView === 'general' ? 'default' : 'ghost'}
+                variant={effectiveDashboardView === 'general' ? 'default' : 'ghost'}
                 size="sm"
                 onClick={() => setActiveDashboardView('general')}
                 className={`h-7 px-2.5 text-xs gap-1.5 rounded-md font-medium transition-all ${
-                  activeDashboardView === 'general'
+                  effectiveDashboardView === 'general'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -217,11 +229,11 @@ const Dashboard = () => {
               </Button>
 
               <Button
-                variant={activeDashboardView === 'secretary' ? 'default' : 'ghost'}
+                variant={effectiveDashboardView === 'secretary' ? 'default' : 'ghost'}
                 size="sm"
                 onClick={() => setActiveDashboardView('secretary')}
                 className={`h-7 px-2.5 text-xs gap-1.5 rounded-md font-medium transition-all ${
-                  activeDashboardView === 'secretary'
+                  effectiveDashboardView === 'secretary'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -231,11 +243,11 @@ const Dashboard = () => {
               </Button>
 
               <Button
-                variant={activeDashboardView === 'teacher' ? 'default' : 'ghost'}
+                variant={effectiveDashboardView === 'teacher' ? 'default' : 'ghost'}
                 size="sm"
                 onClick={() => setActiveDashboardView('teacher')}
                 className={`h-7 px-2.5 text-xs gap-1.5 rounded-md font-medium transition-all ${
-                  activeDashboardView === 'teacher'
+                  effectiveDashboardView === 'teacher'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -246,7 +258,7 @@ const Dashboard = () => {
             </div>
           )}
 
-          {activeDashboardView === 'general' && canViewKpis('dashboard') && (
+          {effectiveDashboardView === 'general' && canViewKpis('dashboard') && (
             <Button
               variant="outline"
               size="sm"
@@ -270,10 +282,10 @@ const Dashboard = () => {
       </div>
 
       {/* RENDERIZAÇÃO CONDICIONAL BASEADA NA VISÃO DO DASHBOARD */}
-      {activeDashboardView === 'teacher' ? (
-        /* DASHBOARD ESPECÍFICO DO PROFESSOR (Calendário + Lista de Atividades) */
+      {effectiveDashboardView === 'teacher' ? (
+        /* DASHBOARD PEDAGÓGICO / DO PROFESSOR (Calendário + Lista de Atividades) */
         <TeacherDashboard />
-      ) : activeDashboardView === 'secretary' ? (
+      ) : effectiveDashboardView === 'secretary' ? (
         /* DASHBOARD ESPECÍFICO DA SECRETÁRIA (Matrículas, Documentos, Checklist Diário, Busca Rápida) */
         <SecretaryDashboard />
       ) : (

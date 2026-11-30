@@ -142,131 +142,26 @@ const MATERIAS_LIST = [
   'Geral / Todas',
 ];
 
-const DEFAULT_INITIAL_PLANOS: PlanejamentoAulaItem[] = [
-  {
-    id: 'plan-demo-1',
-    turmaId: 'turma-5ano-a',
-    turmaNome: '5º Ano A',
-    disciplinaId: 'mat-2',
-    disciplinaNome: 'Matemática',
-    cicloId: 'b3',
-    cicloNome: '3º Bimestre',
-    dataPrevista: '2026-09-24', // Data passada: planejamento atrasado!
-    horario: '07:30 - 09:10',
-    titulo: 'Frações Equivalentes e Reta Numérica',
-    objetivosBncc: 'EF05MA03 - Identificar e representar frações equivalentes.',
-    conteudoProgramatico: 'Conceito de frações equivalentes e resolução de problemas.',
-    metodologia: 'Oficina prática com tiras de frações.',
-    status: 'Planejada', // Pendente de data anterior = ATRASADA!
-  },
-  {
-    id: 'plan-demo-2',
-    turmaId: 'turma-5ano-a',
-    turmaNome: '5º Ano A',
-    disciplinaId: 'his-1',
-    disciplinaNome: 'História',
-    cicloId: 'b3',
-    cicloNome: '3º Bimestre',
-    dataPrevista: '2026-09-25',
-    horario: '08:20 - 10:00',
-    titulo: 'Os Povos Originários do Brasil',
-    objetivosBncc: 'EF05HI01 - Identificar processos de formação cultural.',
-    conteudoProgramatico: 'Cultura, línguas e tradições indígenas.',
-    metodologia: 'Roda de conversa com mapas históricos.',
-    status: 'Executada',
-  },
-  {
-    id: 'plan-demo-3',
-    turmaId: 'turma-1ano-a',
-    turmaNome: '1º Ano A',
-    disciplinaId: 'port-1',
-    disciplinaNome: 'Língua Portuguesa',
-    cicloId: 'b3',
-    cicloNome: '3º Bimestre',
-    dataPrevista: '2026-09-28', // Hoje
-    horario: '07:30 - 09:10',
-    titulo: 'Leitura Compartilhada e Alfabeto Lúdico',
-    objetivosBncc: 'EF01LP01 - Reconhecer sistema de escrita alfabética.',
-    conteudoProgramatico: 'Exploração de cantiga de roda e alfabeto móvel.',
-    metodologia: 'Contação de histórias e brincadeiras de rimas.',
-    status: 'Planejada',
-  },
-];
-
-const DEFAULT_INITIAL_ACTIVITIES: TeacherActivity[] = [
-  {
-    id: 'act-demo-1',
-    title: 'Frações Equivalentes e Reta Numérica',
-    type: 'aula',
-    turma: '5º Ano A',
-    materia: 'Matemática',
-    data: '2026-09-24', // Data passada = ATRASADA!
-    horario: '07:30 - 09:10',
-    descricao: 'Frações equivalentes e desafios com material concreto.',
-    status: 'pendente',
-    createdAt: '2026-09-24T07:30:00Z',
-  },
-  {
-    id: 'act-demo-2',
-    title: 'Os Povos Originários do Brasil',
-    type: 'aula',
-    turma: '5º Ano A',
-    materia: 'História',
-    data: '2026-09-25',
-    horario: '08:20 - 10:00',
-    descricao: 'Cultura e tradições indígenas.',
-    status: 'concluida',
-    createdAt: '2026-09-25T08:20:00Z',
-  },
-  {
-    id: 'act-demo-3',
-    title: 'Leitura Compartilhada e Alfabeto Lúdico',
-    type: 'aula',
-    turma: '1º Ano A',
-    materia: 'Língua Portuguesa',
-    data: '2026-09-28',
-    horario: '07:30 - 09:10',
-    descricao: 'Exploração de cantigas e montagem de palavras.',
-    status: 'pendente',
-    createdAt: '2026-09-28T07:30:00Z',
-  },
-  {
-    id: 'act-demo-4',
-    title: 'O Ciclo da Água na Natureza',
-    type: 'aula',
-    turma: '1º Ano A',
-    materia: 'Ciências',
-    data: '2026-09-28',
-    horario: '09:30 - 11:10',
-    descricao: 'Experimento prático sobre evaporação e chuva.',
-    status: 'pendente',
-    createdAt: '2026-09-28T09:30:00Z',
-  },
-  {
-    id: 'act-demo-5',
-    title: 'Resolução de Problemas e Contagem',
-    type: 'aula',
-    turma: '1º Ano A',
-    materia: 'Matemática',
-    data: '2026-09-29',
-    horario: '07:30 - 09:10',
-    descricao: 'Operações fundamentais com jogos de dados.',
-    status: 'pendente',
-    createdAt: '2026-09-29T07:30:00Z',
-  },
-];
+import { filterRealPlanosAula, filterRealTeacherActivities } from '@/utils/purgeMockData';
 
 export const TeacherDashboard: React.FC = () => {
   // Sincronização 100% com os dados reais do Planejamento e Diário de Classe
   const [planosAula, setPlanosAula] = useLocalStorage<PlanejamentoAulaItem[]>(
     'escolinha_planos_aula_v1',
-    DEFAULT_INITIAL_PLANOS
+    []
   );
 
   const [professorAtividades, setProfessorAtividades] = useLocalStorage<TeacherActivity[]>(
     'escolinha_professor_atividades_v1',
-    DEFAULT_INITIAL_ACTIVITIES
+    []
   );
+
+  React.useEffect(() => {
+    const reaisPlanos = filterRealPlanosAula(planosAula);
+    if (reaisPlanos.length !== planosAula.length) setPlanosAula(reaisPlanos);
+    const reaisAtiv = filterRealTeacherActivities(professorAtividades);
+    if (reaisAtiv.length !== professorAtividades.length) setProfessorAtividades(reaisAtiv);
+  }, []);
 
   const [turmas] = useLocalStorage<TurmaConfig[]>(
     'escolinha_turmas_v3',
