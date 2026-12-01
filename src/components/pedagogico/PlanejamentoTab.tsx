@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import {
   PlanejamentoAulaItem,
+  StatusRevisaoPlano,
   TurmaPedagogica,
   Materia,
   ConfiguracaoAcademica,
@@ -9,6 +10,16 @@ import {
   DEFAULT_MATERIAS,
   DEFAULT_TURMAS_PEDAGOGICO,
 } from '@/types/pedagogico';
+import {
+  CompromissoAulaDia,
+  EstadoVisualCompromisso,
+  gerarCompromissosRotinaParaPeriodo,
+  getEstilosEstadoVisual,
+  resolverEstadoVisualPlano,
+  resolverRevisaoStatusAposEdicao,
+} from '@/utils/rotinaAulasCalendario';
+import { abrirPdfPlanejamento } from '@/utils/planejamentoPdf';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   EventoCalendarioEscolar,
   DEFAULT_EVENTOS_CALENDARIO_2026,
@@ -73,6 +84,9 @@ import {
   Copy,
   Maximize2,
   FileEdit,
+  AlertTriangle,
+  Check,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   format,
@@ -92,7 +106,38 @@ import { ptBR } from 'date-fns/locale';
 import { toast } from 'sonner';
 
 export const PlanejamentoTab: React.FC = () => {
+  const { user, profile, roles, school } = useAuth();
   const [planos, setPlanos] = useLocalStorage<PlanejamentoAulaItem[]>('escolinha_planos_aula_v1', []);
+  const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
+
+  const isReviewer =
+    roles.includes('director') ||
+    roles.includes('admin') ||
+    roles.length === 0 ||
+    user?.email === 'super@purpple.com' ||
+    user?.email === 'sport@gmail.com' ||
+    (user?.user_metadata as any)?.is_super_admin === true ||
+    (user?.user_metadata as any)?.role === 'superadmin';
+
+  const isTeacherOnly = roles.includes('teacher') && !isReviewer;
+
+  const { professorIdsPermitidos, professorNomesPermitidos } = useMemo(() => {
+    const ids: string[] = [];
+    const nomes: string[] = [];
+    if (profile?.full_name) nomes.push(profile.full_name);
+    if (user?.id) ids.push(user.id);
+    const matchedEmps = employees.filter(
+      (e: any) =>
+        (user?.id && e.userId === user.id) ||
+        (user?.email && e.userEmail?.toLowerCase() === user.email.toLowerCase()) ||
+        (user?.email && e.email?.toLowerCase() === user.email.toLowerCase())
+    );
+    matchedEmps.forEach((e: any) => {
+      if (e.id) ids.push(String(e.id));
+      if (e.name) nomes.push(String(e.name));
+    });
+    return { professorIdsPermitidos: ids, professorNomesPermitidos: nomes };
+  }, [employees, user?.id, user?.email, profile?.full_name]);
 
   useEffect(() => {
     const reais = filterRealPlanosAula(planos);
@@ -127,10 +172,16 @@ export const PlanejamentoTab: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTurmaFilter, setSelectedTurmaFilter] = useState('todas');
   const [selectedCicloFilter, setSelectedCicloFilter] = useState('todos');
+  const [selectedEstadoFilter, setSelectedEstadoFilter] = useState<'todos' | EstadoVisualCompromisso>('todos');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanejamentoAulaItem | null>(null);
+  const [formOrigemRotinaKey, setFormOrigemRotinaKey] = useState<string | undefined>(undefined);
+
+  // Modal rápido de solicitação de revisão (Amarelo)
+  const [revisaoModalPlan, setRevisaoModalPlan] = useState<PlanejamentoAulaItem | null>(null);
+  const [revisaoObsInput, setRevisaoObsInput] = useState('');
 
   // Form State
   const [formTurmaNome, setFormTurmaNome] = useState('');
@@ -185,6 +236,7 @@ export const PlanejamentoTab: React.FC = () => {
     const primeiroHorario = opcoesIniciais[0]?.value || '07:30 - 08:20';
 
     setEditingPlan(null);
+    setFormOrigemRotinaKey(undefined);
     setFormTurmaNome(turmaInicial?.nome || '1º Ano A');
     setFormDisciplinaNome(opcoesIniciais[0]?.materiaSugerida || materias[0]?.nome || 'Língua Portuguesa');
     setFormCicloId(selectedCicloFilter !== 'todos' ? selectedCicloFilter : ciclosDisponiveis[0]?.id || 'b1');
@@ -202,6 +254,7 @@ export const PlanejamentoTab: React.FC = () => {
 
   const handleOpenEditPlan = (plan: PlanejamentoAulaItem) => {
     setEditingPlan(plan);
+    setFormOrigemRotinaKey(plan.origemRotinaKey);
     setFormTurmaNome(plan.turmaNome);
     setFormDisciplinaNome(plan.disciplinaNome);
     setFormCicloId(plan.cicloId);
@@ -217,6 +270,57 @@ export const PlanejamentoTab: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const handleOpenPlanFromCompromisso = (comp: CompromissoAulaDia) => {
+    setSelectedDateIso(comp.dataIso);
+    if (comp.plano) {
+      handleOpenEditPlan(comp.plano);
+      return;
+    }
+    setEditingPlan(null);
+    setFormOrigemRotinaKey(comp.origemRotinaKey);
+    setFormTurmaNome(comp.turmaNome);
+    setFormDisciplinaNome(comp.disciplinaNome);
+    setFormCicloId(selectedCicloFilter !== 'todos' ? selectedCicloFilter : ciclosDisponiveis[0]?.id || 'b1');
+    setFormDataPrevista(comp.dataIso);
+    setFormHorario(comp.horario);
+    setFormTitulo('');
+    setFormObjetivosBncc('');
+    setFormConteudo('');
+    setFormMetodologia('');
+    setFormMateriais('');
+    setFormTarefaCasa('');
+    setFormStatus('Planejada');
+    setIsModalOpen(true);
+  };
+
+  const handleRevisarPlano = (
+    plan: PlanejamentoAulaItem,
+    novoStatus: StatusRevisaoPlano,
+    observacao?: string
+  ) => {
+    const revisorNome = profile?.full_name || user?.email || 'Coordenação';
+    setPlanos((prev) =>
+      prev.map((p) =>
+        p.id === plan.id
+          ? {
+              ...p,
+              revisaoStatus: novoStatus,
+              revisaoObservacao: novoStatus === 'precisa_revisao' ? (observacao || '').trim() : '',
+              revisadoPor: revisorNome,
+              revisadoEm: new Date().toISOString(),
+            }
+          : p
+      )
+    );
+    if (novoStatus === 'aprovado') {
+      toast.success('Plano revisado e aprovado (Verde)!');
+    } else if (novoStatus === 'precisa_revisao') {
+      toast.warning('Plano marcado como "Precisa de revisão" (Amarelo).');
+    } else {
+      toast.info('Status de revisão redefinido para aguardando revisão (Roxo).');
+    }
+  };
+
   const handleSavePlan = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitulo.trim()) {
@@ -229,6 +333,7 @@ export const PlanejamentoTab: React.FC = () => {
     const matObj = materias.find((m) => m.nome === formDisciplinaNome);
 
     if (editingPlan) {
+      const voltouParaPendente = editingPlan.revisaoStatus === 'precisa_revisao';
       setPlanos((prev) =>
         prev.map((p) =>
           p.id === editingPlan.id
@@ -249,11 +354,18 @@ export const PlanejamentoTab: React.FC = () => {
                 materiaisNecessarios: formMateriais.trim(),
                 tarefaCasa: formTarefaCasa.trim(),
                 status: formStatus,
+                revisaoStatus: resolverRevisaoStatusAposEdicao(p.revisaoStatus),
+                revisaoObservacao: voltouParaPendente ? '' : p.revisaoObservacao,
+                origemRotinaKey: formOrigemRotinaKey || p.origemRotinaKey,
               }
             : p
         )
       );
-      toast.success('Plano de aula atualizado com sucesso!');
+      toast.success(
+        voltouParaPendente
+          ? 'Plano ajustado e reenviado para revisão (Roxo)!'
+          : 'Plano de aula atualizado com sucesso!'
+      );
     } else {
       const novo: PlanejamentoAulaItem = {
         id: `plan-${Date.now()}`,
@@ -272,10 +384,12 @@ export const PlanejamentoTab: React.FC = () => {
         materiaisNecessarios: formMateriais.trim(),
         tarefaCasa: formTarefaCasa.trim(),
         status: formStatus,
+        revisaoStatus: 'pendente',
+        origemRotinaKey: formOrigemRotinaKey,
       };
 
       setPlanos((prev) => [novo, ...prev]);
-      toast.success('Plano de aula cadastrado com sucesso!');
+      toast.success('Plano de aula cadastrado (Roxo — aguardando revisão)!');
     }
 
     // Foca o calendário no dia salvo
@@ -385,10 +499,73 @@ export const PlanejamentoTab: React.FC = () => {
     return eachDayOfInterval({ start, end });
   }, [currentMonth]);
 
-  const planosDoDiaSelecionado = useMemo(
-    () => planosPorData[selectedDateIso] || [],
-    [planosPorData, selectedDateIso]
+  const datasDoMesIso = useMemo(
+    () => diasDoMes.map((dia) => format(dia, 'yyyy-MM-dd')),
+    [diasDoMes]
   );
+
+  const compromissosPorData = useMemo(
+    () =>
+      gerarCompromissosRotinaParaPeriodo(
+        turmas,
+        planos,
+        datasDoMesIso,
+        eventosCalendario,
+        {
+          turmaNome: selectedTurmaFilter,
+          estadoVisual: selectedEstadoFilter,
+          searchTerm,
+          restringirAoProfessor: isTeacherOnly,
+          professorIdsPermitidos,
+          professorNomesPermitidos,
+        }
+      ),
+    [
+      turmas,
+      planos,
+      datasDoMesIso,
+      eventosCalendario,
+      selectedTurmaFilter,
+      selectedEstadoFilter,
+      searchTerm,
+      isTeacherOnly,
+      professorIdsPermitidos,
+      professorNomesPermitidos,
+    ]
+  );
+
+  const compromissosDoDiaSelecionado = useMemo(() => {
+    if (compromissosPorData[selectedDateIso]) {
+      return compromissosPorData[selectedDateIso];
+    }
+    const extra = gerarCompromissosRotinaParaPeriodo(
+      turmas,
+      planos,
+      [selectedDateIso],
+      eventosCalendario,
+      {
+        turmaNome: selectedTurmaFilter,
+        estadoVisual: selectedEstadoFilter,
+        searchTerm,
+        restringirAoProfessor: isTeacherOnly,
+        professorIdsPermitidos,
+        professorNomesPermitidos,
+      }
+    );
+    return extra[selectedDateIso] || [];
+  }, [
+    compromissosPorData,
+    selectedDateIso,
+    turmas,
+    planos,
+    eventosCalendario,
+    selectedTurmaFilter,
+    selectedEstadoFilter,
+    searchTerm,
+    isTeacherOnly,
+    professorIdsPermitidos,
+    professorNomesPermitidos,
+  ]);
 
   const diaSemAulaSelecionado = useMemo(
     () => getDiaSemAula(selectedDateIso, eventosCalendario),
@@ -419,6 +596,64 @@ export const PlanejamentoTab: React.FC = () => {
     }
   };
 
+  const handleGerarPdfPlanejamento = (
+    listaEspecifica?: PlanejamentoAulaItem[],
+    subtituloCustom?: string
+  ) => {
+    const mesRef = format(currentMonth, 'yyyy-MM');
+    const mesLabel = format(currentMonth, "MMMM 'de' yyyy", { locale: ptBR });
+
+    const basePlanos = listaEspecifica
+      ? listaEspecifica
+      : planosFiltrados.filter((p) => {
+          const matchMes = (p.dataPrevista || '').startsWith(mesRef);
+          if (!matchMes) return false;
+          return selectedEstadoFilter === 'todos' || selectedEstadoFilter === 'nao_planejada'
+            ? true
+            : resolverEstadoVisualPlano(p) === selectedEstadoFilter;
+        });
+
+    if (basePlanos.length === 0) {
+      toast.info(
+        listaEspecifica
+          ? 'Nenhum plano de aula para gerar o PDF.'
+          : `Nenhum plano de aula cadastrado em ${mesLabel} para gerar o PDF mensal.`
+      );
+      return;
+    }
+
+    const partesFiltro: string[] = [];
+    if (!listaEspecifica) {
+      partesFiltro.push(`Mês: ${mesLabel}`);
+      if (selectedTurmaFilter !== 'todas') partesFiltro.push(`Turma: ${selectedTurmaFilter}`);
+      if (selectedCicloFilter !== 'todos') {
+        const ciclo = ciclosDisponiveis.find((c) => c.id === selectedCicloFilter);
+        partesFiltro.push(`Ciclo: ${ciclo?.nomePublico || selectedCicloFilter}`);
+      }
+      if (selectedEstadoFilter !== 'todos') {
+        partesFiltro.push(`Status: ${getEstilosEstadoVisual(selectedEstadoFilter).shortLabel}`);
+      }
+      if (searchTerm.trim()) partesFiltro.push(`Busca: "${searchTerm.trim()}"`);
+    }
+
+    const abriu = abrirPdfPlanejamento(basePlanos, {
+      escolaNome: school?.name || 'Escola',
+      escolaLogoUrl: school?.logo_url || null,
+      mesReferencia: listaEspecifica ? undefined : mesRef,
+      mesLabel: listaEspecifica ? undefined : mesLabel,
+      subtitulo:
+        subtituloCustom ||
+        (listaEspecifica?.length === 1
+          ? `Plano de Aula — ${listaEspecifica[0].turmaNome} • ${listaEspecifica[0].disciplinaNome}`
+          : `Planejamento Mensal de Aulas — ${mesLabel}`),
+      filtrosResumo: partesFiltro.join(' | '),
+    });
+
+    if (!abriu) {
+      toast.error('Pop-up bloqueado pelo navegador. Permita pop-ups para gerar o PDF.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Header */}
@@ -433,6 +668,15 @@ export const PlanejamentoTab: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => handleGerarPdfPlanejamento()}
+            className="border-slate-300 text-slate-700 hover:bg-slate-50 flex items-center gap-2 shadow-xs capitalize"
+            title="Gerar PDF A4 mensal (1 dia por folha) do mês selecionado no calendário"
+          >
+            <Printer size={16} className="text-purple-600" />
+            Gerar PDF ({format(currentMonth, 'MMM/yyyy', { locale: ptBR })})
+          </Button>
           <Button
             variant="outline"
             onClick={() => {
@@ -574,7 +818,7 @@ export const PlanejamentoTab: React.FC = () => {
             </Select>
 
             <Select value={selectedCicloFilter} onValueChange={setSelectedCicloFilter}>
-              <SelectTrigger className="w-full sm:w-[180px] h-8 text-xs">
+              <SelectTrigger className="w-full sm:w-[170px] h-8 text-xs">
                 <SelectValue placeholder="Ciclo Letivo" />
               </SelectTrigger>
               <SelectContent>
@@ -584,6 +828,22 @@ export const PlanejamentoTab: React.FC = () => {
                     {c.nomePublico}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedEstadoFilter}
+              onValueChange={(v) => setSelectedEstadoFilter(v as 'todos' | EstadoVisualCompromisso)}
+            >
+              <SelectTrigger className="w-full sm:w-[190px] h-8 text-xs">
+                <SelectValue placeholder="Status do Planejamento" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos os Status</SelectItem>
+                <SelectItem value="nao_planejada">Cinza — Não planejadas</SelectItem>
+                <SelectItem value="planejada">Roxo — Planejadas</SelectItem>
+                <SelectItem value="aprovada">Verde — Revisadas (OK)</SelectItem>
+                <SelectItem value="precisa_revisao">Amarelo — Precisa revisão</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -597,20 +857,23 @@ export const PlanejamentoTab: React.FC = () => {
           <Card className="xl:col-span-8 border-slate-200 shadow-sm overflow-hidden">
             <CardContent className="p-0">
               {/* Legenda Rápida */}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-slate-50/70 border-b border-slate-100 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-slate-50/70 border-b border-slate-100 text-[11px] text-slate-600">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-purple-500" /> Planejada
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> Da rotina (não planejada)
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-blue-500" /> Em Andamento
+                    <span className="w-2.5 h-2.5 rounded-full bg-purple-600" /> Planejada
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" /> Executada
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Revisada (OK)
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Precisa de revisão
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-400">
-                  Clique em um dia para ver ou cadastrar aulas
+                  Clique em uma aula para planejar ou revisar
                 </span>
               </div>
 
@@ -633,7 +896,7 @@ export const PlanejamentoTab: React.FC = () => {
                   const isCurrentDay = isToday(dia);
                   const isSelected = diaIso === selectedDateIso;
                   const isFimDeSemana = isWeekend(dia);
-                  const planosDoDia = planosPorData[diaIso] || [];
+                  const compromissosDoDia = compromissosPorData[diaIso] || [];
                   const diaSemAula = getDiaSemAula(diaIso, eventosCalendario);
 
                   return (
@@ -669,9 +932,9 @@ export const PlanejamentoTab: React.FC = () => {
                         </span>
 
                         <div className="flex items-center gap-1">
-                          {planosDoDia.length > 0 && (
-                            <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 rounded-full">
-                              {planosDoDia.length}
+                          {compromissosDoDia.length > 0 && (
+                            <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-1.5 rounded-full">
+                              {compromissosDoDia.length}
                             </span>
                           )}
                           <button
@@ -689,9 +952,9 @@ export const PlanejamentoTab: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Aulas planejadas no dia */}
+                      {/* Compromissos da rotina e aulas planejadas no dia */}
                       <div className="space-y-1 mt-1 flex-1 overflow-hidden">
-                        {diaSemAula && planosDoDia.length === 0 && (
+                        {diaSemAula && compromissosDoDia.length === 0 && (
                           <div
                             className="text-[9px] px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 truncate font-medium"
                             title={diaSemAula.titulo}
@@ -700,32 +963,33 @@ export const PlanejamentoTab: React.FC = () => {
                           </div>
                         )}
 
-                        {planosDoDia.slice(0, 3).map((plano) => {
-                          const horaInicio = plano.horario?.split('-')[0]?.trim() || '';
+                        {compromissosDoDia.slice(0, 3).map((comp) => {
+                          const horaInicio = comp.horario?.split('-')[0]?.trim() || '';
+                          const estilo = getEstilosEstadoVisual(comp.estadoVisual);
                           return (
                             <div
-                              key={plano.id}
+                              key={comp.id}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedDateIso(diaIso);
+                                handleOpenPlanFromCompromisso(comp);
                               }}
-                              title={`${plano.horario} • ${plano.disciplinaNome} (${plano.turmaNome}) — ${plano.titulo}`}
-                              className={`text-[10px] leading-tight px-1.5 py-0.5 rounded truncate font-medium flex items-center gap-1 border ${getStatusBadgeClasses(
-                                plano.status
-                              )}`}
+                              title={`${comp.horario} • ${comp.disciplinaNome} (${comp.turmaNome}) — ${
+                                comp.plano ? comp.plano.titulo : 'Clique para planejar esta aula'
+                              } [${estilo.label}]`}
+                              className={`text-[10px] leading-tight px-1.5 py-0.5 rounded truncate font-medium flex items-center gap-1 border cursor-pointer transition-colors ${estilo.chipClass}`}
                             >
                               <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStatusDotClass(plano.status)}`}
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${estilo.dotClass}`}
                               />
                               <span className="font-mono text-[9px] shrink-0">{horaInicio}</span>
-                              <span className="truncate">{plano.disciplinaNome}</span>
+                              <span className="truncate">{comp.disciplinaNome}</span>
                             </div>
                           );
                         })}
 
-                        {planosDoDia.length > 3 && (
+                        {compromissosDoDia.length > 3 && (
                           <div className="text-[10px] text-purple-700 font-semibold pl-1">
-                            +{planosDoDia.length - 3} aula(s)
+                            +{compromissosDoDia.length - 3} aula(s)
                           </div>
                         )}
                       </div>
@@ -748,9 +1012,9 @@ export const PlanejamentoTab: React.FC = () => {
                     {formatDataSelecionadaLabel(selectedDateIso)}
                   </CardTitle>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {planosDoDiaSelecionado.length === 0
-                      ? 'Nenhuma aula planejada para este dia'
-                      : `${planosDoDiaSelecionado.length} aula(s) planejada(s) em ordem de horário`}
+                    {compromissosDoDiaSelecionado.length === 0
+                      ? 'Nenhuma aula na rotina ou planejada para este dia'
+                      : `${compromissosDoDiaSelecionado.length} aula(s) em ordem de horário`}
                   </p>
                 </div>
                 <Button
@@ -769,13 +1033,13 @@ export const PlanejamentoTab: React.FC = () => {
               )}
             </CardHeader>
 
-            <CardContent className="p-3.5 space-y-3 max-h-[600px] overflow-y-auto">
-              {planosDoDiaSelecionado.length === 0 ? (
+            <CardContent className="p-3.5 space-y-3 max-h-[620px] overflow-y-auto">
+              {compromissosDoDiaSelecionado.length === 0 ? (
                 <div className="text-center py-10 px-3 border border-dashed border-slate-200 rounded-xl bg-slate-50/40">
                   <BookOpen size={32} className="mx-auto text-slate-300 mb-2" />
                   <p className="text-xs font-semibold text-slate-600">Dia livre no planejamento</p>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Clique em <strong>+ Aula</strong> para registrar o plano de aula deste dia.
+                    Cadastre a grade horária da turma em <strong>Turmas & Horários</strong> ou clique em <strong>+ Aula</strong>.
                   </p>
                   <Button
                     variant="outline"
@@ -787,72 +1051,192 @@ export const PlanejamentoTab: React.FC = () => {
                   </Button>
                 </div>
               ) : (
-                planosDoDiaSelecionado.map((p) => (
-                  <div
-                    key={p.id}
-                    className="p-3 rounded-xl border border-slate-200 bg-white hover:border-purple-300 transition-all shadow-xs space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200">
-                        <Clock size={12} />
-                        {p.horario}
-                      </span>
+                compromissosDoDiaSelecionado.map((comp) => {
+                  const estilo = getEstilosEstadoVisual(comp.estadoVisual);
+                  const p = comp.plano;
 
-                      <button
-                        type="button"
-                        onClick={() => handleCycleStatus(p)}
-                        title="Clique para alternar o status da aula"
-                        className="cursor-pointer"
+                  if (!p) {
+                    // Compromisso gerado automaticamente da rotina (CINZA — ainda não planejado)
+                    return (
+                      <div
+                        key={comp.id}
+                        onClick={() => handleOpenPlanFromCompromisso(comp)}
+                        className={`p-3 rounded-xl border transition-all shadow-xs space-y-2 cursor-pointer ${estilo.cardBorderClass}`}
                       >
-                        <Badge className={`text-[10px] font-semibold ${getStatusBadgeClasses(p.status)}`}>
-                          {p.status === 'Executada' && <CheckCircle2 size={11} className="mr-1" />}
-                          {p.status}
-                        </Badge>
-                      </button>
-                    </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-slate-700 bg-white px-2 py-0.5 rounded-md border border-slate-300">
+                            <Clock size={12} />
+                            {comp.horario}
+                          </span>
+                          <Badge className={`text-[10px] font-semibold border ${estilo.badgeClass}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${estilo.dotClass}`} />
+                            {estilo.shortLabel}
+                          </Badge>
+                        </div>
 
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                        <Badge variant="outline" className="text-[10px] text-purple-700 bg-purple-50/60 border-purple-200">
-                          {p.turmaNome}
-                        </Badge>
-                        <Badge variant="outline" className="text-[10px] text-blue-700 bg-blue-50/60 border-blue-200">
-                          {p.disciplinaNome}
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <Badge variant="outline" className="text-[10px] text-slate-700 bg-white border-slate-300">
+                              {comp.turmaNome}
+                            </Badge>
+                            <Badge variant="outline" className="text-[10px] text-slate-700 bg-white border-slate-300">
+                              {comp.disciplinaNome}
+                            </Badge>
+                            {comp.subSlotRotulo && (
+                              <Badge variant="outline" className="text-[10px] text-slate-500 bg-white border-slate-200">
+                                {comp.subSlotRotulo}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            Compromisso da rotina semanal{comp.professorNome ? ` • Prof. ${comp.professorNome}` : ''}. Clique para planejar esta aula.
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-end pt-1 border-t border-slate-200/70">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs border-purple-300 text-purple-700 bg-white hover:bg-purple-50"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenPlanFromCompromisso(comp);
+                            }}
+                          >
+                            <Plus size={12} className="mr-1" /> Planejar Aula
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  // Compromisso já planejado (ROXO / VERDE / AMARELO)
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-3 rounded-xl border transition-all shadow-xs space-y-2 ${estilo.cardBorderClass}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-purple-700 bg-white px-2 py-0.5 rounded-md border border-purple-200">
+                          <Clock size={12} />
+                          {p.horario}
+                        </span>
+
+                        <Badge className={`text-[10px] font-semibold border ${estilo.badgeClass}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${estilo.dotClass}`} />
+                          {estilo.shortLabel}
                         </Badge>
                       </div>
-                      <h4 className="text-sm font-bold text-slate-800 leading-snug">{p.titulo}</h4>
-                    </div>
 
-                    <p className="text-xs text-slate-600 line-clamp-2 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                      {p.conteudoProgramatico}
-                    </p>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <Badge variant="outline" className="text-[10px] text-purple-700 bg-white border-purple-200">
+                            {p.turmaNome}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px] text-blue-700 bg-white border-blue-200">
+                            {p.disciplinaNome}
+                          </Badge>
+                        </div>
+                        <h4 className="text-sm font-bold text-slate-800 leading-snug">{p.titulo}</h4>
+                      </div>
 
-                    {p.objetivosBncc && (
-                      <p className="text-[11px] text-slate-500 line-clamp-1" title={p.objetivosBncc}>
-                        <strong>BNCC:</strong> {p.objetivosBncc}
+                      <p className="text-xs text-slate-600 line-clamp-2 bg-white/80 p-2 rounded-lg border border-slate-100">
+                        {p.conteudoProgramatico}
                       </p>
-                    )}
 
-                    <div className="flex items-center justify-end gap-1 pt-1 border-t border-slate-100">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs text-blue-600 hover:bg-blue-50"
-                        onClick={() => handleOpenEditPlan(p)}
-                      >
-                        <Pencil size={12} className="mr-1" /> Editar
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs text-rose-600 hover:bg-rose-50"
-                        onClick={() => handleDeletePlan(p.id, p.titulo)}
-                      >
-                        <Trash2 size={12} className="mr-1" /> Excluir
-                      </Button>
+                      {p.objetivosBncc && (
+                        <p className="text-[11px] text-slate-500 line-clamp-1" title={p.objetivosBncc}>
+                          <strong>BNCC:</strong> {p.objetivosBncc}
+                        </p>
+                      )}
+
+                      {p.revisaoStatus === 'precisa_revisao' && p.revisaoObservacao && (
+                        <div className="p-2 rounded-lg bg-amber-100/80 border border-amber-300 text-[11px] text-amber-900 flex items-start gap-1.5">
+                          <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-700" />
+                          <div>
+                            <strong className="block">Revisão solicitada{p.revisadoPor ? ` por ${p.revisadoPor}` : ''}:</strong>
+                            <span>{p.revisaoObservacao}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {p.revisaoStatus === 'aprovado' && p.revisadoPor && (
+                        <p className="text-[10px] text-emerald-700 flex items-center gap-1">
+                          <ClipboardCheck size={12} /> Revisado e aprovado por {p.revisadoPor}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-slate-200/70">
+                        {isReviewer ? (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className={`h-7 px-2 text-[11px] ${
+                                p.revisaoStatus === 'aprovado'
+                                  ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                  : 'border-emerald-300 text-emerald-700 bg-white hover:bg-emerald-50'
+                              }`}
+                              onClick={() => handleRevisarPlano(p, 'aprovado')}
+                              title="Marcar plano como revisado e OK (Verde)"
+                            >
+                              <Check size={12} className="mr-1" /> OK
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className={`h-7 px-2 text-[11px] ${
+                                p.revisaoStatus === 'precisa_revisao'
+                                  ? 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'
+                                  : 'border-amber-300 text-amber-800 bg-white hover:bg-amber-50'
+                              }`}
+                              onClick={() => {
+                                setRevisaoModalPlan(p);
+                                setRevisaoObsInput(p.revisaoObservacao || '');
+                              }}
+                              title="Solicitar revisão ao professor (Amarelo)"
+                            >
+                              <AlertTriangle size={12} className="mr-1" /> Revisar
+                            </Button>
+                          </div>
+                        ) : (
+                          <span />
+                        )}
+
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-purple-700 hover:bg-purple-50"
+                            onClick={() => handleGerarPdfPlanejamento([p])}
+                            title="Gerar PDF A4 deste plano de aula"
+                          >
+                            <Printer size={12} className="mr-1" /> PDF
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-blue-600 hover:bg-blue-50"
+                            onClick={() => handleOpenEditPlan(p)}
+                          >
+                            <Pencil size={12} className="mr-1" /> Editar
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-rose-600 hover:bg-rose-50"
+                            onClick={() => handleDeletePlan(p.id, p.titulo)}
+                          >
+                            <Trash2 size={12} className="mr-1" /> Excluir
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </CardContent>
           </Card>
@@ -933,6 +1317,15 @@ export const PlanejamentoTab: React.FC = () => {
                     onClick={() => handleOpenEditPlan(p)}
                   >
                     <Pencil size={13} className="mr-1" /> Editar
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-purple-700 hover:bg-purple-50"
+                    onClick={() => handleGerarPdfPlanejamento([p])}
+                    title="Gerar PDF A4 deste plano de aula"
+                  >
+                    <Printer size={13} className="mr-1" /> PDF
                   </Button>
                   <Button
                     variant="ghost"
@@ -1267,6 +1660,65 @@ export const PlanejamentoTab: React.FC = () => {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Solicitação de Revisão (Amarelo) */}
+      <Dialog
+        open={Boolean(revisaoModalPlan)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRevisaoModalPlan(null);
+            setRevisaoObsInput('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-800">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Solicitar Revisão do Plano
+            </DialogTitle>
+            <DialogDescription>
+              O compromisso ficará destacado em <strong>amarelo</strong> para o professor com a orientação abaixo. Assim que o professor editar e salvar, voltará para <strong>roxo</strong> (aguardando nova revisão).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2">
+            <Label className="text-xs font-semibold">O que precisa ser revisado / ajustado?</Label>
+            <Textarea
+              value={revisaoObsInput}
+              onChange={(e) => setRevisaoObsInput(e.target.value)}
+              placeholder="Ex: Informar código BNCC e detalhar atividade prática..."
+              className="min-h-[90px] text-xs"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setRevisaoModalPlan(null);
+                setRevisaoObsInput('');
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              className="bg-amber-500 hover:bg-amber-600 text-white"
+              onClick={() => {
+                if (revisaoModalPlan) {
+                  handleRevisarPlano(revisaoModalPlan, 'precisa_revisao', revisaoObsInput);
+                }
+                setRevisaoModalPlan(null);
+                setRevisaoObsInput('');
+              }}
+            >
+              Marcar como Precisa de Revisão
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

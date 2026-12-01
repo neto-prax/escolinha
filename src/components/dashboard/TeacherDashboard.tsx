@@ -25,7 +25,19 @@ import { Calendar } from '@/components/ui/calendar';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { TurmaConfig } from '@/types/finance';
 import { DEFAULT_TURMAS_CONFIG } from '@/constants/turmas';
-import { PlanejamentoAulaItem } from '@/types/pedagogico';
+import {
+  PlanejamentoAulaItem,
+  TurmaPedagogica,
+  DEFAULT_TURMAS_PEDAGOGICO,
+} from '@/types/pedagogico';
+import {
+  CompromissoAulaDia,
+  gerarCompromissosRotinaParaPeriodo,
+  getEstilosEstadoVisual,
+  resolverEstadoVisualPlano,
+  resolverRevisaoStatusAposEdicao,
+} from '@/utils/rotinaAulasCalendario';
+import { useAuth } from '@/contexts/AuthContext';
 import { Aluno } from '@/types/aluno';
 import {
   format,
@@ -145,16 +157,54 @@ const MATERIAS_LIST = [
 import { filterRealPlanosAula, filterRealTeacherActivities } from '@/utils/purgeMockData';
 
 export const TeacherDashboard: React.FC = () => {
-  // Sincronização 100% com os dados reais do Planejamento e Diário de Classe
+  const { user, profile, roles } = useAuth();
+
+  // Sincronização 100% com os dados reais do Planejamento, Turmas e Diário de Classe
   const [planosAula, setPlanosAula] = useLocalStorage<PlanejamentoAulaItem[]>(
     'escolinha_planos_aula_v1',
     []
   );
 
+  const [turmasPedagogico] = useLocalStorage<TurmaPedagogica[]>(
+    'escolinha_turmas_pedagogico_v1',
+    DEFAULT_TURMAS_PEDAGOGICO
+  );
+
+  const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
+
   const [professorAtividades, setProfessorAtividades] = useLocalStorage<TeacherActivity[]>(
     'escolinha_professor_atividades_v1',
     []
   );
+
+  const isReviewer =
+    roles.includes('director') ||
+    roles.includes('admin') ||
+    roles.length === 0 ||
+    user?.email === 'super@purpple.com' ||
+    user?.email === 'sport@gmail.com' ||
+    (user?.user_metadata as any)?.is_super_admin === true ||
+    (user?.user_metadata as any)?.role === 'superadmin';
+
+  const isTeacherOnly = roles.includes('teacher') && !isReviewer;
+
+  const { professorIdsPermitidos, professorNomesPermitidos } = useMemo(() => {
+    const ids: string[] = [];
+    const nomes: string[] = [];
+    if (profile?.full_name) nomes.push(profile.full_name);
+    if (user?.id) ids.push(user.id);
+    const matched = employees.filter(
+      (e: any) =>
+        (user?.id && e.userId === user.id) ||
+        (user?.email && e.userEmail?.toLowerCase() === user.email.toLowerCase()) ||
+        (user?.email && e.email?.toLowerCase() === user.email.toLowerCase())
+    );
+    matched.forEach((e: any) => {
+      if (e.id) ids.push(String(e.id));
+      if (e.name) nomes.push(String(e.name));
+    });
+    return { professorIdsPermitidos: ids, professorNomesPermitidos: nomes };
+  }, [employees, user?.id, user?.email, profile?.full_name]);
 
   React.useEffect(() => {
     const reaisPlanos = filterRealPlanosAula(planosAula);
@@ -350,6 +400,73 @@ export const TeacherDashboard: React.FC = () => {
   // Dialog State
   const [isDialogOpen, setIsDialogOpen] = useState<boolean>(false);
   const [editingActivity, setEditingActivity] = useState<TeacherActivity | null>(null);
+  const [pendingOrigemRotinaKey, setPendingOrigemRotinaKey] = useState<string | undefined>(undefined);
+
+  // Projeção da rotina semanal das turmas sobre os dias visíveis + dia selecionado
+  const compromissosRotinaPorData = useMemo(() => {
+    const datasIso = diasLista.map((d) => format(d, 'yyyy-MM-dd'));
+    if (selectedDate) {
+      const selIso = format(selectedDate, 'yyyy-MM-dd');
+      if (!datasIso.includes(selIso)) datasIso.push(selIso);
+    }
+    return gerarCompromissosRotinaParaPeriodo(
+      turmasPedagogico,
+      planosAula,
+      datasIso,
+      calendarioEventos,
+      {
+        turmaNome: filterTurma === 'all' ? 'todas' : filterTurma,
+        restringirAoProfessor: isTeacherOnly,
+        professorIdsPermitidos,
+        professorNomesPermitidos,
+      }
+    );
+  }, [
+    diasLista,
+    selectedDate,
+    turmasPedagogico,
+    planosAula,
+    calendarioEventos,
+    filterTurma,
+    isTeacherOnly,
+    professorIdsPermitidos,
+    professorNomesPermitidos,
+  ]);
+
+  const compromissosPendentesDiaSelecionado = useMemo(() => {
+    if (!selectedDate) return [];
+    const iso = format(selectedDate, 'yyyy-MM-dd');
+    return (compromissosRotinaPorData[iso] || []).filter((c) => c.estadoVisual === 'nao_planejada');
+  }, [selectedDate, compromissosRotinaPorData]);
+
+  const handleOpenFromCompromissoRotina = (comp: CompromissoAulaDia) => {
+    if (comp.dataIso) {
+      try {
+        setSelectedDate(parseISO(comp.dataIso));
+      } catch { /* ignore */ }
+    }
+    if (comp.plano) {
+      const existingAct = activities.find((a) => a.id === comp.plano?.id);
+      if (existingAct) {
+        setPendingOrigemRotinaKey(comp.origemRotinaKey);
+        handleOpenEdit(existingAct);
+        return;
+      }
+    }
+    setEditingActivity(null);
+    setPendingOrigemRotinaKey(comp.origemRotinaKey);
+    setFormData({
+      title: '',
+      type: 'aula',
+      turma: comp.turmaNome,
+      materia: comp.disciplinaNome,
+      data: comp.dataIso,
+      horario: comp.horario,
+      descricao: '',
+      status: 'pendente',
+    });
+    setIsDialogOpen(true);
+  };
 
   const [formData, setFormData] = useState({
     title: '',
@@ -479,6 +596,7 @@ export const TeacherDashboard: React.FC = () => {
   // Abrir modal de criação
   const handleOpenCreate = () => {
     setEditingActivity(null);
+    setPendingOrigemRotinaKey(undefined);
     setFormData({
       title: '',
       type: 'aula',
@@ -538,6 +656,9 @@ export const TeacherDashboard: React.FC = () => {
                 horario: formData.horario,
                 conteudoProgramatico: formData.descricao,
                 status: formData.status === 'concluida' ? 'Executada' : formData.status === 'em_andamento' ? 'Em Andamento' : 'Planejada',
+                revisaoStatus: resolverRevisaoStatusAposEdicao(p.revisaoStatus),
+                revisaoObservacao: p.revisaoStatus === 'precisa_revisao' ? '' : p.revisaoObservacao,
+                origemRotinaKey: pendingOrigemRotinaKey || p.origemRotinaKey,
               }
             : p
         )
@@ -579,6 +700,8 @@ export const TeacherDashboard: React.FC = () => {
         titulo: formData.title,
         conteudoProgramatico: formData.descricao,
         status: formData.status === 'concluida' ? 'Executada' : formData.status === 'em_andamento' ? 'Em Andamento' : 'Planejada',
+        revisaoStatus: 'pendente',
+        origemRotinaKey: pendingOrigemRotinaKey,
       };
 
       setProfessorAtividades((prev) => [newAct, ...prev]);
@@ -1152,8 +1275,65 @@ export const TeacherDashboard: React.FC = () => {
                             </div>
                           )}
 
-                          {/* Aulas & Atividades do Professor no Dia */}
-                          {atividadesDoDia.length > 0 && (
+                          {/* Compromissos da Rotina da Turma no Dia (Cinza / Roxo / Verde / Amarelo) */}
+                          {(compromissosRotinaPorData[diaIso] || []).length > 0 && (
+                            <div className="space-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                                  <BookOpen size={11} className="text-primary" />
+                                  <span>Aulas da Rotina & Planejamento ({(compromissosRotinaPorData[diaIso] || []).length}):</span>
+                                </span>
+                                <span className="text-[10px] text-purple-600 dark:text-purple-400">
+                                  Clique na aula para planejar/editar
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                {(compromissosRotinaPorData[diaIso] || []).slice(0, 4).map((comp) => {
+                                  const estilo = getEstilosEstadoVisual(comp.estadoVisual);
+                                  return (
+                                    <div
+                                      key={comp.id}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenFromCompromissoRotina(comp);
+                                      }}
+                                      className={`p-1.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition-all cursor-pointer ${estilo.chipClass}`}
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className={`w-2 h-2 rounded-full shrink-0 ${estilo.dotClass}`} />
+                                        <span className="text-[10px] font-mono font-semibold shrink-0">
+                                          {comp.horario ? comp.horario.split(' - ')[0] : '07:30'}
+                                        </span>
+                                        <span className="font-semibold truncate">
+                                          {comp.plano ? comp.plano.titulo : comp.disciplinaNome}
+                                        </span>
+                                        <Badge
+                                          variant="secondary"
+                                          className="text-[9px] px-1 py-0 shrink-0 hidden sm:inline bg-white/80 text-slate-700"
+                                        >
+                                          {comp.turmaNome}
+                                        </Badge>
+                                      </div>
+
+                                      <Badge className={`text-[9px] px-1.5 py-0 border shrink-0 ${estilo.badgeClass}`}>
+                                        {estilo.shortLabel}
+                                      </Badge>
+                                    </div>
+                                  );
+                                })}
+
+                                {(compromissosRotinaPorData[diaIso] || []).length > 4 && (
+                                  <div className="text-[10px] text-center text-purple-600 dark:text-purple-400 font-medium pt-0.5">
+                                    + {(compromissosRotinaPorData[diaIso] || []).length - 4} outra(s) aula(s)... clique no dia para ver
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Aulas & Atividades Extras no Dia */}
+                          {(compromissosRotinaPorData[diaIso] || []).length === 0 && atividadesDoDia.length > 0 && (
                             <div className="space-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60">
                               <div className="flex items-center justify-between">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1">
@@ -1279,23 +1459,30 @@ export const TeacherDashboard: React.FC = () => {
 
                 <div className="flex flex-wrap items-center gap-3 text-[11px] pt-0.5">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-3.5 h-3.5 rounded bg-slate-200 border border-slate-300 dark:bg-slate-800 dark:border-slate-700 inline-block" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block" />
                     <span className="font-medium text-slate-600 dark:text-slate-400">
-                      Cinza: Dia Sem Aula (Feriado, Recesso ou FDS)
+                      Cinza: Da rotina (Não planejada)
                     </span>
                   </span>
 
                   <span className="flex items-center gap-1.5">
-                    <span className="w-3.5 h-3.5 rounded bg-rose-50 border-2 border-rose-500 inline-block" />
-                    <span className="font-bold text-rose-600 dark:text-rose-400">
-                      Borda Vermelha: Planejamento Atrasado
-                    </span>
-                  </span>
-
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-3.5 h-3.5 rounded bg-purple-50 border-2 border-purple-600 inline-block" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block" />
                     <span className="font-medium text-purple-700 dark:text-purple-300">
-                      Borda Roxa: Dia Ativo Selecionado
+                      Roxo: Planejada
+                    </span>
+                  </span>
+
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                      Verde: Revisada (OK)
+                    </span>
+                  </span>
+
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
+                    <span className="font-medium text-amber-700 dark:text-amber-400">
+                      Amarelo: Precisa de revisão
                     </span>
                   </span>
                 </div>
@@ -1463,7 +1650,53 @@ export const TeacherDashboard: React.FC = () => {
             </CardHeader>
 
             <CardContent className="p-4 space-y-3">
-              {filteredActivities.length === 0 ? (
+              {/* Compromissos cinza da rotina ainda não planejados para o dia selecionado */}
+              {compromissosPendentesDiaSelecionado.length > 0 && (
+                <div className="space-y-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Aulas da Rotina Aguardando Planejamento ({compromissosPendentesDiaSelecionado.length})
+                    </span>
+                  </div>
+                  {compromissosPendentesDiaSelecionado.map((comp) => {
+                    const estilo = getEstilosEstadoVisual('nao_planejada');
+                    return (
+                      <div
+                        key={comp.id}
+                        onClick={() => handleOpenFromCompromissoRotina(comp)}
+                        className={`p-3 rounded-lg border cursor-pointer transition-all flex items-center justify-between gap-3 ${estilo.cardBorderClass}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="text-[11px] font-mono font-bold text-slate-700 bg-white px-1.5 py-0.5 rounded border border-slate-300">
+                              {comp.horario}
+                            </span>
+                            <Badge variant="outline" className="text-[10px] bg-white border-slate-300 text-slate-700">
+                              {comp.turmaNome}
+                            </Badge>
+                            <Badge variant="outline" className="text-[10px] bg-white border-slate-300 text-slate-700">
+                              {comp.disciplinaNome}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            Clique para planejar esta aula (ficará roxa ao salvar).
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs border-purple-300 text-purple-700 bg-white hover:bg-purple-50 shrink-0"
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" /> Planejar
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {filteredActivities.length === 0 && compromissosPendentesDiaSelecionado.length === 0 ? (
                 <div className="py-12 text-center space-y-3">
                   <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-muted-foreground">
                     <CheckSquare2 className="h-6 w-6" />
@@ -1493,12 +1726,17 @@ export const TeacherDashboard: React.FC = () => {
                   const typeCfg = TYPE_CONFIG[act.type] || TYPE_CONFIG.aula;
                   const TypeIcon = typeCfg.icon;
                   const isDone = act.status === 'concluida';
+                  const planoRelacionado = planosAula.find((p) => p.id === act.id);
+                  const estadoRevisao = resolverEstadoVisualPlano(planoRelacionado || { revisaoStatus: 'pendente' });
+                  const estiloRevisao = getEstilosEstadoVisual(estadoRevisao);
 
                   return (
                     <div
                       key={act.id}
                       className={`group border rounded-lg p-3.5 transition-all flex items-start gap-3 ${
-                        isDone
+                        planoRelacionado
+                          ? estiloRevisao.cardBorderClass
+                          : isDone
                           ? 'bg-slate-50/60 dark:bg-slate-900/30 border-slate-200 opacity-75'
                           : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 shadow-sm hover:border-primary/40'
                       }`}
@@ -1532,20 +1770,17 @@ export const TeacherDashboard: React.FC = () => {
                             {act.materia}
                           </Badge>
 
-                          {act.status === 'concluida' ? (
-                            <Badge className="text-[10px] px-1.5 py-0 h-4 bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                              Executada
-                            </Badge>
-                          ) : act.status === 'em_andamento' ? (
-                            <Badge className="text-[10px] px-1.5 py-0 h-4 bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                              Em Andamento
-                            </Badge>
-                          ) : (
-                            <Badge className="text-[10px] px-1.5 py-0 h-4 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                              Pendente
-                            </Badge>
-                          )}
+                          <Badge className={`text-[10px] px-1.5 py-0 h-4 border ${estiloRevisao.badgeClass}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full mr-1 ${estiloRevisao.dotClass}`} />
+                            {estiloRevisao.shortLabel}
+                          </Badge>
                         </div>
+
+                        {planoRelacionado?.revisaoStatus === 'precisa_revisao' && planoRelacionado.revisaoObservacao && (
+                          <div className="p-2 rounded-md bg-amber-100/80 border border-amber-300 text-[11px] text-amber-900">
+                            <strong>Revisão solicitada:</strong> {planoRelacionado.revisaoObservacao}
+                          </div>
+                        )}
 
                         <div className="flex items-baseline justify-between gap-2">
                           <h4

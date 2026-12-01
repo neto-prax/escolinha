@@ -51,6 +51,7 @@ export interface TurmaPedagogica {
   professorRegenteFoto?: string;
   status: 'Ativa' | 'Planejamento' | 'Concluída';
   observacoes?: string;
+  disciplinasIds?: string[];
   gradeHoraria?: GradeHoraria;
 }
 
@@ -92,6 +93,8 @@ export interface ConfiguracaoAcademica {
   mediaFinal: RegraMediaFinal;
 }
 
+export type StatusRevisaoPlano = 'pendente' | 'aprovado' | 'precisa_revisao';
+
 export interface PlanejamentoAulaItem {
   id: string;
   turmaId: string;
@@ -109,6 +112,11 @@ export interface PlanejamentoAulaItem {
   materiaisNecessarios?: string;
   tarefaCasa?: string;
   status: 'Planejada' | 'Em Andamento' | 'Executada';
+  revisaoStatus?: StatusRevisaoPlano;
+  revisaoObservacao?: string;
+  revisadoPor?: string;
+  revisadoEm?: string;
+  origemRotinaKey?: string;
 }
 
 export const DIAS_SEMANA_PADRAO = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];

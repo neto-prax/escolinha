@@ -73,6 +73,7 @@ import {
   Phone,
   RefreshCw,
   Copy,
+  BookOpen,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnoLetivoSelector } from '@/components/pedagogico/AnoLetivoSelector';
@@ -83,7 +84,12 @@ import {
   resolverIntervalosPadraoParaTurma,
 } from '@/utils/horariosSegmento';
 import { CriarTurmasEmMassaModal } from '@/components/pedagogico/CriarTurmasEmMassaModal';
+import { DisciplinasTurmaModal } from '@/components/pedagogico/DisciplinasTurmaModal';
 import { BulkTurmaDraft, buildBulkTurmasResult } from '@/utils/bulkTurmas';
+import {
+  getDisciplinasDaTurma,
+  updateDisciplinaAndSyncTurmas,
+} from '@/utils/disciplinasTurma';
 import { useAuth } from '@/contexts/AuthContext';
 import { isPedagogicalOnlyMode } from '@/utils/schoolMode';
 
@@ -112,7 +118,7 @@ export const TurmasPedagogicoTab: React.FC = () => {
   const [alunos, setAlunos] = useLocalStorage<Aluno[]>('escolinha_alunos', []);
   const [mensalidades, setMensalidades] = useLocalStorage<Mensalidade[]>('escolinha_mensalidades', []);
   const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
-  const [materias] = useLocalStorage<Materia[]>('escolinha_materias_v1', DEFAULT_MATERIAS);
+  const [materias, setMaterias] = useLocalStorage<Materia[]>('escolinha_materias_v1', DEFAULT_MATERIAS);
   const [padroesSegmento] = useLocalStorage<MapaPadroesHorarioSegmento>(
     STORAGE_KEY_HORARIOS_SEGMENTO,
     {}
@@ -146,7 +152,71 @@ export const TurmasPedagogicoTab: React.FC = () => {
   // Estados de Modais
   const [isTurmaModalOpen, setIsTurmaModalOpen] = useState(false);
   const [isBulkCreateOpen, setIsBulkCreateOpen] = useState(false);
+  const [isDisciplinasModalOpen, setIsDisciplinasModalOpen] = useState(false);
+  const [turmaParaDisciplinasId, setTurmaParaDisciplinasId] = useState<string | null>(null);
   const [editingTurma, setEditingTurma] = useState<TurmaPedagogica | null>(null);
+
+  const turmaParaDisciplinas = turmaParaDisciplinasId
+    ? turmasPedagogico.find((t) => t.id === turmaParaDisciplinasId) || null
+    : null;
+
+  const handleCreateMateria = (nova: Materia, vincularATurmaId?: string) => {
+    setMaterias((prev) => [...prev, nova]);
+    if (vincularATurmaId) {
+      setTurmasPedagogico((prev) =>
+        prev.map((t) => {
+          if (t.id !== vincularATurmaId) return t;
+          const base =
+            t.disciplinasIds && t.disciplinasIds.length > 0
+              ? t.disciplinasIds
+              : materias.map((m) => m.id);
+          return {
+            ...t,
+            disciplinasIds: Array.from(new Set([...base, nova.id])),
+          };
+        })
+      );
+    }
+  };
+
+  const handleUpdateMateria = (
+    materiaId: string,
+    payload: {
+      nome: string;
+      sigla: string;
+      cor: string;
+      cargaHorariaSemanal: number;
+      professorPadraoId?: string;
+      professorPadraoNome?: string;
+      ementa?: string;
+    }
+  ) => {
+    const { updatedMaterias, updatedTurmas } = updateDisciplinaAndSyncTurmas(
+      materias,
+      turmasPedagogico,
+      materiaId,
+      payload
+    );
+    setMaterias(updatedMaterias);
+    setTurmasPedagogico(updatedTurmas);
+  };
+
+  const handleDeleteMateria = (materiaId: string) => {
+    setMaterias((prev) => prev.filter((m) => m.id !== materiaId));
+    setTurmasPedagogico((prev) =>
+      prev.map((t) =>
+        t.disciplinasIds
+          ? { ...t, disciplinasIds: t.disciplinasIds.filter((id) => id !== materiaId) }
+          : t
+      )
+    );
+  };
+
+  const handleUpdateTurmaDisciplinas = (turmaId: string, disciplinasIds: string[]) => {
+    setTurmasPedagogico((prev) =>
+      prev.map((t) => (t.id === turmaId ? { ...t, disciplinasIds } : t))
+    );
+  };
 
   // Form State Turma
   const [formNome, setFormNome] = useState('');
@@ -1115,6 +1185,18 @@ export const TurmasPedagogicoTab: React.FC = () => {
           </Button>
           <Button
             variant="outline"
+            onClick={() => {
+              setTurmaParaDisciplinasId(null);
+              setIsDisciplinasModalOpen(true);
+            }}
+            className="border-blue-300 text-blue-700 hover:bg-blue-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
+            title="Criar e editar disciplinas disponíveis para as turmas"
+          >
+            <BookOpen size={15} className="text-blue-600" />
+            Disciplinas
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => setIsBulkCreateOpen(true)}
             className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
             title="Escolha e edite todas as séries, letras, turnos e vagas de uma só vez"
@@ -1381,6 +1463,19 @@ export const TurmasPedagogicoTab: React.FC = () => {
                     onClick={() => handleOpenEditTurma(turma)}
                   >
                     <Pencil size={13} className="text-blue-600" /> Editar Turma
+                  </Button>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs text-blue-700 border-blue-200 hover:bg-blue-50 flex items-center gap-1"
+                    onClick={() => {
+                      setTurmaParaDisciplinasId(turma.id);
+                      setIsDisciplinasModalOpen(true);
+                    }}
+                    title="Escolher, criar ou editar as disciplinas desta turma"
+                  >
+                    <BookOpen size={13} /> Disciplinas
                   </Button>
 
                   <Button
@@ -1862,13 +1957,27 @@ export const TurmasPedagogicoTab: React.FC = () => {
 
           <div className="space-y-3 py-2">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Disciplina / Matéria *</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">Disciplina / Matéria *</Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[11px] text-purple-700 hover:bg-purple-50 gap-1"
+                  onClick={() => {
+                    setTurmaParaDisciplinasId(turmaGradeSelecionada?.id || null);
+                    setIsDisciplinasModalOpen(true);
+                  }}
+                >
+                  <Plus size={12} /> Criar / Editar Disciplinas
+                </Button>
+              </div>
               <Select value={slotMateriaId} onValueChange={setSlotMateriaId}>
                 <SelectTrigger className="h-8 text-xs">
                   <SelectValue placeholder="Selecione a matéria..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {materias.map((m) => (
+                  {getDisciplinasDaTurma(turmaGradeSelecionada, materias).map((m) => (
                     <SelectItem key={m.id} value={m.id}>
                       <div className="flex items-center gap-2">
                         <div className="w-3 h-3 rounded-full" style={{ backgroundColor: m.cor }} />
@@ -2519,6 +2628,19 @@ export const TurmasPedagogicoTab: React.FC = () => {
             setTurmasGlobais(updatedTurmas);
           }
         }}
+      />
+
+      {/* Modal de Criação e Edição de Disciplinas das Turmas */}
+      <DisciplinasTurmaModal
+        open={isDisciplinasModalOpen}
+        onOpenChange={setIsDisciplinasModalOpen}
+        turma={turmaParaDisciplinas}
+        materias={materias}
+        employees={employees}
+        onCreateMateria={handleCreateMateria}
+        onUpdateMateria={handleUpdateMateria}
+        onDeleteMateria={handleDeleteMateria}
+        onUpdateTurmaDisciplinas={handleUpdateTurmaDisciplinas}
       />
 
       {/* Modal de Criação e Edição em Massa de Turmas */}
