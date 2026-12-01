@@ -72,7 +72,7 @@ const Schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status') }),
   z.object({ action: z.literal('auth-url'), return_url: z.string().url() }),
   z.object({ action: z.literal('disconnect') }),
-  z.object({ action: z.literal('upload-session'), turma_id: z.string().min(1).max(200), turma_nome: z.string().min(1).max(200), sede_id: z.string().min(1).max(200).optional(), sede_nome: z.string().min(1).max(200).optional(), file_name: z.string().min(1).max(500), mime_type: z.string().regex(/^(image|video)\/[\w.+-]+$/), size: z.number().int().positive().safe(), origin: z.string().url() }),
+  z.object({ action: z.literal('upload-session'), turma_id: z.string().min(1).max(200), turma_nome: z.string().min(1).max(200), sede_id: z.string().min(1).max(200).optional(), sede_nome: z.string().min(1).max(200).optional(), registro_titulo: z.string().min(1).max(200).optional(), registro_folder_id: z.string().regex(/^[\w-]{10,200}$/).optional(), file_name: z.string().min(1).max(500), mime_type: z.string().regex(/^(image|video)\/[\w.+-]+$/), size: z.number().int().positive().safe(), origin: z.string().url() }),
 ]);
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -148,14 +148,17 @@ Deno.serve(async req => {
     if (!(await availableFolder(token, turmaFolder))) { turmaFolder = await folder(token, `${turmaNome} (${body.turma_id.slice(0, 8)})`, sedeFolder); folders[turmaKey] = turmaFolder; }
     const { error } = await admin.from('school_google_drive').update({ root_folder_id: root, class_folders: folders, updated_at: new Date().toISOString() }).eq('school_id', schoolId);
     if (error) throw new Error('Não foi possível salvar as pastas.');
+    let target = turmaFolder;
+    if (body.registro_folder_id && (await availableFolder(token, body.registro_folder_id))) target = body.registro_folder_id;
+    else if (body.registro_titulo) target = await folder(token, body.registro_titulo.replace(/[\\/]/g, '-').slice(0, 200), turmaFolder);
     const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,webViewLink', {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Upload-Content-Type': body.mime_type, 'X-Upload-Content-Length': String(body.size), Origin: new URL(body.origin).origin },
-      body: JSON.stringify({ name: body.file_name, parents: [turmaFolder], appProperties: { school_id: schoolId, turma_id: body.turma_id } }),
+      body: JSON.stringify({ name: body.file_name, parents: [target], appProperties: { school_id: schoolId, turma_id: body.turma_id } }),
     });
     if (!response.ok) { await checked(response); }
     const uploadUrl = response.headers.get('Location');
     if (!uploadUrl?.startsWith('https://www.googleapis.com/')) throw new Error('Google não devolveu um endereço de envio válido.');
-    return json({ upload_url: uploadUrl });
+    return json({ upload_url: uploadUrl, folder_id: target });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : 'Falha na conexão com o Google.' }, 400);
   }

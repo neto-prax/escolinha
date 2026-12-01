@@ -242,9 +242,11 @@ const NovoRegistroDialog = ({ open, onOpenChange, turmas, onSaved }: {
     runInBackground(jobTitulo, async (setPct) => {
       try {
         const arquivos: Arquivo[] = [];
+        let registroFolderId: string | undefined;
         for (let i = 0; i < jobFiles.length; i++) {
           const f = jobFiles[i];
-          const sess = await driveAction<{ upload_url: string }>({ action: 'upload-session', turma_id: turma.id, turma_nome: turma.nome, sede_id: sedeNome ? sedeId : 'geral', sede_nome: sedeNome || 'Todas as Sedes', file_name: f.name, mime_type: f.type, size: f.size, origin: window.location.origin });
+          const sess = await driveAction<{ upload_url: string; folder_id?: string }>({ action: 'upload-session', registro_titulo: jobTitulo, registro_folder_id: registroFolderId, turma_id: turma.id, turma_nome: turma.nome, sede_id: sedeNome ? sedeId : 'geral', sede_nome: sedeNome || 'Todas as Sedes', file_name: f.name, mime_type: f.type, size: f.size, origin: window.location.origin });
+          registroFolderId = sess.folder_id || registroFolderId;
           const result = await uploadToDrive(sess.upload_url, f, (p) => setPct(((i + p / 100) / jobFiles.length) * 100));
           arquivos.push({ drive_file_id: result.id, nome: result.name || f.name, mime_type: result.mimeType || f.type, tamanho_bytes: f.size, web_view_link: result.webViewLink || `https://drive.google.com/file/d/${result.id}/view` });
         }
