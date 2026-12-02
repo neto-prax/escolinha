@@ -9,6 +9,30 @@ export type TipoEventoCalendario =
   | 'conselho_classe'     // Conselho de Classe
   | 'outros';             // Outros tipos de dias
 
+export type EscopoItemEvento = 'equipe' | 'individual';
+export type PrioridadeTarefaEvento = 'baixa' | 'media' | 'alta';
+
+export interface OrientacaoIndividualEvento {
+  id: string;
+  colaboradorId: string;
+  colaboradorNome: string;
+  texto: string;
+}
+
+export interface TarefaEventoCalendario {
+  id: string;
+  titulo: string;
+  descricao?: string;
+  escopo: EscopoItemEvento;
+  responsavelId?: string;
+  responsavelNome?: string;
+  prazo?: string; // YYYY-MM-DD
+  prioridade?: PrioridadeTarefaEvento;
+  concluida: boolean;
+  concluidaPor?: string;
+  concluidaEm?: string;
+}
+
 export interface EventoCalendarioEscolar {
   id: string;
   titulo: string;
@@ -21,6 +45,9 @@ export interface EventoCalendarioEscolar {
   horario?: string;   // Ex: '08:00 às 11:30'
   local?: string;     // Ex: 'Auditório', 'Pátio Central'
   publicoAlvo?: string | string[]; // Suporte a múltiplos públicos-alvo (multi-select)
+  orientacoesEquipe?: string;
+  orientacoesIndividuais?: OrientacaoIndividualEvento[];
+  tarefas?: TarefaEventoCalendario[];
   cor?: string;
   criadoEm?: string;
 }

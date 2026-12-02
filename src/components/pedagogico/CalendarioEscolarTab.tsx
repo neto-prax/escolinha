@@ -6,6 +6,22 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  EscopoItemEvento,
+  OrientacaoIndividualEvento,
+  PrioridadeTarefaEvento,
+  TarefaEventoCalendario,
+} from '@/types/calendarioEscolar';
+import {
+  alternarConclusaoTarefaEvento,
+  calcularProgressoTarefasEvento,
+  criarOrientacaoIndividual,
+  criarTarefaEvento,
+  filtrarOrientacoesIndividuaisParaUsuario,
+  filtrarTarefasParaUsuario,
+} from '@/utils/eventosEquipeTarefas';
 import {
   Select,
   SelectContent,
@@ -76,10 +92,13 @@ import {
   School,
   PartyPopper,
   Check,
+  ClipboardList,
+  User,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 export const CalendarioEscolarTab: React.FC = () => {
+  const { user, profile, roles } = useAuth();
   const currentYear = new Date().getFullYear(); // 2026
   const [storedAno] = useLocalStorage<string>('escolinha_ano_letivo_ativo', String(currentYear));
   const anoLetivo = storedAno || String(currentYear);
@@ -88,6 +107,36 @@ export const CalendarioEscolarTab: React.FC = () => {
     'escolinha_calendario_escolar_v1',
     DEFAULT_EVENTOS_CALENDARIO_2026
   );
+  const [employees] = useLocalStorage<any[]>('escolinha_employees_v2', []);
+
+  const isGestor =
+    roles.includes('director') ||
+    roles.includes('admin') ||
+    roles.length === 0 ||
+    user?.email === 'super@purpple.com' ||
+    user?.email === 'sport@gmail.com' ||
+    (user?.user_metadata as any)?.is_super_admin === true ||
+    (user?.user_metadata as any)?.role === 'superadmin';
+
+  const contextoUsuarioEvento = useMemo(() => {
+    const colaboradorIds: string[] = [];
+    const colaboradorNomes: string[] = [];
+    if (user?.id) colaboradorIds.push(user.id);
+    if (profile?.full_name) colaboradorNomes.push(profile.full_name);
+
+    employees.forEach((emp: any) => {
+      const match =
+        (user?.id && emp.userId === user.id) ||
+        (user?.email && emp.userEmail?.toLowerCase() === user.email.toLowerCase()) ||
+        (user?.email && emp.email?.toLowerCase() === user.email.toLowerCase());
+      if (match) {
+        if (emp.id) colaboradorIds.push(String(emp.id));
+        if (emp.name) colaboradorNomes.push(String(emp.name));
+      }
+    });
+
+    return { isGestor, colaboradorIds, colaboradorNomes };
+  }, [isGestor, user?.id, user?.email, profile?.full_name, employees]);
 
   // Mês em visualização na grade
   const [currentMonth, setCurrentMonth] = useState<Date>(() => {
@@ -123,6 +172,19 @@ export const CalendarioEscolarTab: React.FC = () => {
   const [formLocal, setFormLocal] = useState('');
   const [formPublicoAlvo, setFormPublicoAlvo] = useState<string[]>(['Toda a Escola']);
   const [formDescricao, setFormDescricao] = useState('');
+
+  // Orientações e Tarefas (Equipe / Individual)
+  const [formOrientacoesEquipe, setFormOrientacoesEquipe] = useState('');
+  const [formOrientacoesIndividuais, setFormOrientacoesIndividuais] = useState<OrientacaoIndividualEvento[]>([]);
+  const [novaOrientacaoColabId, setNovaOrientacaoColabId] = useState('');
+  const [novaOrientacaoTexto, setNovaOrientacaoTexto] = useState('');
+
+  const [formTarefas, setFormTarefas] = useState<TarefaEventoCalendario[]>([]);
+  const [novaTarefaTitulo, setNovaTarefaTitulo] = useState('');
+  const [novaTarefaEscopo, setNovaTarefaEscopo] = useState<EscopoItemEvento>('equipe');
+  const [novaTarefaRespId, setNovaTarefaRespId] = useState('');
+  const [novaTarefaPrazo, setNovaTarefaPrazo] = useState('');
+  const [novaTarefaPrioridade, setNovaTarefaPrioridade] = useState<PrioridadeTarefaEvento>('media');
 
   const [turmasConfig] = useLocalStorage<TurmaConfig[]>(
     'escolinha_turmas_v3',
@@ -365,6 +427,16 @@ export const CalendarioEscolarTab: React.FC = () => {
       ...todasTurmasAlunos,
     ]);
     setFormDescricao('');
+    setFormOrientacoesEquipe('');
+    setFormOrientacoesIndividuais([]);
+    setNovaOrientacaoColabId('');
+    setNovaOrientacaoTexto('');
+    setFormTarefas([]);
+    setNovaTarefaTitulo('');
+    setNovaTarefaEscopo('equipe');
+    setNovaTarefaRespId('');
+    setNovaTarefaPrazo('');
+    setNovaTarefaPrioridade('media');
     setIsModalOpen(true);
   };
 
@@ -402,7 +474,85 @@ export const CalendarioEscolarTab: React.FC = () => {
     }
 
     setFormDescricao(ev.descricao || '');
+    setFormOrientacoesEquipe(ev.orientacoesEquipe || '');
+    setFormOrientacoesIndividuais(ev.orientacoesIndividuais ? [...ev.orientacoesIndividuais] : []);
+    setNovaOrientacaoColabId('');
+    setNovaOrientacaoTexto('');
+    setFormTarefas(ev.tarefas ? [...ev.tarefas] : []);
+    setNovaTarefaTitulo('');
+    setNovaTarefaEscopo('equipe');
+    setNovaTarefaRespId('');
+    setNovaTarefaPrazo('');
+    setNovaTarefaPrioridade('media');
     setIsModalOpen(true);
+  };
+
+  const handleAddOrientacaoIndividual = () => {
+    if (!novaOrientacaoColabId || !novaOrientacaoTexto.trim()) {
+      toast.error('Selecione o colaborador e informe a orientação individual.');
+      return;
+    }
+    const emp = employees.find((e: any) => String(e.id) === String(novaOrientacaoColabId));
+    const nome = emp?.name || 'Colaborador';
+    const nova = criarOrientacaoIndividual(novaOrientacaoColabId, nome, novaOrientacaoTexto);
+    setFormOrientacoesIndividuais((prev) => [...prev, nova]);
+    setNovaOrientacaoTexto('');
+  };
+
+  const handleAddTarefaForm = () => {
+    if (!novaTarefaTitulo.trim()) {
+      toast.error('Informe o título da tarefa.');
+      return;
+    }
+    if (novaTarefaEscopo === 'individual' && !novaTarefaRespId) {
+      toast.error('Selecione o colaborador responsável pela tarefa individual.');
+      return;
+    }
+    const emp =
+      novaTarefaEscopo === 'individual'
+        ? employees.find((e: any) => String(e.id) === String(novaTarefaRespId))
+        : undefined;
+
+    const nova = criarTarefaEvento({
+      titulo: novaTarefaTitulo,
+      escopo: novaTarefaEscopo,
+      responsavelId: emp ? String(emp.id) : undefined,
+      responsavelNome: emp?.name || undefined,
+      prazo: novaTarefaPrazo || undefined,
+      prioridade: novaTarefaPrioridade,
+    });
+    setFormTarefas((prev) => [...prev, nova]);
+    setNovaTarefaTitulo('');
+    setNovaTarefaPrazo('');
+  };
+
+  const handleToggleTarefaNoEvento = (eventoId: string, tarefaId: string) => {
+    const usuarioNome = profile?.full_name || user?.email || 'Equipe';
+    setEventos((prev) =>
+      prev.map((ev) =>
+        ev.id === eventoId
+          ? {
+              ...ev,
+              tarefas: alternarConclusaoTarefaEvento(ev.tarefas || [], tarefaId, usuarioNome),
+            }
+          : ev
+      )
+    );
+    setSelectedDiaDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            eventos: prev.eventos.map((ev) =>
+              ev.id === eventoId
+                ? {
+                    ...ev,
+                    tarefas: alternarConclusaoTarefaEvento(ev.tarefas || [], tarefaId, usuarioNome),
+                  }
+                : ev
+            ),
+          }
+        : prev
+    );
   };
 
   const handleSaveEvento = (e: React.FormEvent) => {
@@ -452,6 +602,10 @@ export const CalendarioEscolarTab: React.FC = () => {
                 local: formLocal.trim() || undefined,
                 publicoAlvo: finalPublicoAlvo,
                 descricao: formDescricao.trim() || undefined,
+                orientacoesEquipe: formOrientacoesEquipe.trim() || undefined,
+                orientacoesIndividuais:
+                  formOrientacoesIndividuais.length > 0 ? formOrientacoesIndividuais : undefined,
+                tarefas: formTarefas.length > 0 ? formTarefas : undefined,
               }
             : item
         )
@@ -470,6 +624,10 @@ export const CalendarioEscolarTab: React.FC = () => {
         local: formLocal.trim() || undefined,
         publicoAlvo: finalPublicoAlvo,
         descricao: formDescricao.trim() || undefined,
+        orientacoesEquipe: formOrientacoesEquipe.trim() || undefined,
+        orientacoesIndividuais:
+          formOrientacoesIndividuais.length > 0 ? formOrientacoesIndividuais : undefined,
+        tarefas: formTarefas.length > 0 ? formTarefas : undefined,
         criadoEm: new Date().toISOString(),
       };
       setEventos((prev) => [novo, ...prev]);
@@ -1370,6 +1528,282 @@ export const CalendarioEscolarTab: React.FC = () => {
               />
             </div>
 
+            {/* Orientações e Tarefas (Equipe / Individual) */}
+            <div className="space-y-4 p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <Label className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                    <ClipboardList size={14} className="text-indigo-600" />
+                    Orientações e Tarefas (Equipe / Individual)
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    Defina orientações gerais ou individuais e atribua tarefas para toda a equipe ou para colaboradores específicos.
+                  </p>
+                </div>
+                {formTarefas.length > 0 && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {formTarefas.length} tarefa(s)
+                  </Badge>
+                )}
+              </div>
+
+              {/* 1. Orientação Geral para a Equipe */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Orientação Geral para a Equipe
+                </Label>
+                <Textarea
+                  value={formOrientacoesEquipe}
+                  onChange={(e) => setFormOrientacoesEquipe(e.target.value)}
+                  placeholder="Ex: Chegar às 07h30 com uniforme do evento, recepcionar famílias no portão principal..."
+                  className="h-16 text-xs resize-none bg-white dark:bg-slate-900"
+                />
+              </div>
+
+              {/* 2. Orientações Individuais */}
+              <div className="space-y-2 pt-2 border-t border-indigo-200/60 dark:border-indigo-900/50">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <User size={13} className="text-indigo-600" />
+                  Orientações Individuais (visível apenas ao colaborador e gestão)
+                </Label>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="sm:col-span-4">
+                    <Select value={novaOrientacaoColabId} onValueChange={setNovaOrientacaoColabId}>
+                      <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-900">
+                        <SelectValue placeholder="Colaborador..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {employees.length === 0 ? (
+                          <SelectItem value="sem-equipe" disabled>
+                            Nenhum colaborador cadastrado
+                          </SelectItem>
+                        ) : (
+                          employees.map((emp: any) => (
+                            <SelectItem key={emp.id} value={String(emp.id)}>
+                              {emp.name}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-6">
+                    <Input
+                      value={novaOrientacaoTexto}
+                      onChange={(e) => setNovaOrientacaoTexto(e.target.value)}
+                      placeholder="Orientação específica para este colaborador..."
+                      className="h-8 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleAddOrientacaoIndividual}
+                      className="w-full h-8 text-xs bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Plus size={13} className="mr-1" /> Add
+                    </Button>
+                  </div>
+                </div>
+
+                {formOrientacoesIndividuais.length > 0 && (
+                  <div className="space-y-1.5">
+                    {formOrientacoesIndividuais.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-start justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <Badge variant="outline" className="text-[10px] text-indigo-700 border-indigo-200 bg-indigo-50 mb-1">
+                            {item.colaboradorNome}
+                          </Badge>
+                          <p className="text-slate-700 dark:text-slate-300">{item.texto}</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-rose-500 hover:bg-rose-50 shrink-0"
+                          onClick={() =>
+                            setFormOrientacoesIndividuais((prev) =>
+                              prev.filter((o) => o.id !== item.id)
+                            )
+                          }
+                        >
+                          <Trash2 size={12} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Tarefas do Evento (Equipe ou Individual) */}
+              <div className="space-y-2 pt-2 border-t border-indigo-200/60 dark:border-indigo-900/50">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <CheckCircle2 size={13} className="text-emerald-600" />
+                  Tarefas do Evento
+                </Label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="sm:col-span-5">
+                    <Input
+                      value={novaTarefaTitulo}
+                      onChange={(e) => setNovaTarefaTitulo(e.target.value)}
+                      placeholder="Ex: Montar mesa de recepção, testar som..."
+                      className="h-8 text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Select
+                      value={novaTarefaEscopo}
+                      onValueChange={(v) => setNovaTarefaEscopo(v as EscopoItemEvento)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-900">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="equipe">Para a Equipe</SelectItem>
+                        <SelectItem value="individual">Individual</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Select
+                      value={novaTarefaPrioridade}
+                      onValueChange={(v) => setNovaTarefaPrioridade(v as PrioridadeTarefaEvento)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-900">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="baixa">Baixa</SelectItem>
+                        <SelectItem value="media">Média</SelectItem>
+                        <SelectItem value="alta">Alta</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleAddTarefaForm}
+                      className="w-full h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                    >
+                      <Plus size={13} className="mr-1" /> Tarefa
+                    </Button>
+                  </div>
+
+                  {novaTarefaEscopo === 'individual' && (
+                    <div className="sm:col-span-6">
+                      <Select value={novaTarefaRespId} onValueChange={setNovaTarefaRespId}>
+                        <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-900">
+                          <SelectValue placeholder="Selecione o responsável..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {employees.length === 0 ? (
+                            <SelectItem value="sem-equipe" disabled>
+                              Nenhum colaborador cadastrado
+                            </SelectItem>
+                          ) : (
+                            employees.map((emp: any) => (
+                              <SelectItem key={emp.id} value={String(emp.id)}>
+                                {emp.name}
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  <div className={novaTarefaEscopo === 'individual' ? 'sm:col-span-6' : 'sm:col-span-12'}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-500 shrink-0">Prazo (opcional):</span>
+                      <Input
+                        type="date"
+                        value={novaTarefaPrazo}
+                        onChange={(e) => setNovaTarefaPrazo(e.target.value)}
+                        className="h-7 text-xs bg-white dark:bg-slate-900 max-w-[170px]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {formTarefas.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {formTarefas.map((tarefa) => (
+                      <div
+                        key={tarefa.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Checkbox
+                            checked={tarefa.concluida}
+                            onCheckedChange={() =>
+                              setFormTarefas((prev) =>
+                                alternarConclusaoTarefaEvento(
+                                  prev,
+                                  tarefa.id,
+                                  profile?.full_name || user?.email || 'Equipe'
+                                )
+                              )
+                            }
+                          />
+                          <div className="min-w-0">
+                            <span
+                              className={`font-medium block truncate ${
+                                tarefa.concluida ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {tarefa.titulo}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] ${
+                                  tarefa.escopo === 'individual'
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                {tarefa.escopo === 'individual'
+                                  ? `Individual: ${tarefa.responsavelNome || 'Colaborador'}`
+                                  : 'Toda a Equipe'}
+                              </Badge>
+                              {tarefa.prioridade === 'alta' && (
+                                <Badge className="text-[10px] bg-rose-100 text-rose-700 border-rose-200">
+                                  Alta
+                                </Badge>
+                              )}
+                              {tarefa.prazo && (
+                                <span className="text-[10px] text-slate-400">
+                                  Prazo: {tarefa.prazo.split('-').reverse().join('/')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-rose-500 hover:bg-rose-50 shrink-0"
+                          onClick={() =>
+                            setFormTarefas((prev) => prev.filter((t) => t.id !== tarefa.id))
+                          }
+                        >
+                          <Trash2 size={12} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <DialogFooter className="pt-2 border-t">
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
                 Cancelar
@@ -1444,6 +1878,118 @@ export const CalendarioEscolarTab: React.FC = () => {
                   {ev.descricao && (
                     <p className="text-xs text-slate-600 dark:text-slate-400">{ev.descricao}</p>
                   )}
+
+                  {/* Orientações (Equipe e Individuais visíveis ao usuário) */}
+                  {(() => {
+                    const orientIndividuais = filtrarOrientacoesIndividuaisParaUsuario(
+                      ev.orientacoesIndividuais,
+                      contextoUsuarioEvento
+                    );
+                    const tarefasVisiveis = filtrarTarefasParaUsuario(
+                      ev.tarefas,
+                      contextoUsuarioEvento
+                    );
+                    const prog = calcularProgressoTarefasEvento(tarefasVisiveis);
+
+                    if (
+                      !ev.orientacoesEquipe &&
+                      orientIndividuais.length === 0 &&
+                      tarefasVisiveis.length === 0
+                    ) {
+                      return null;
+                    }
+
+                    return (
+                      <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                        {ev.orientacoesEquipe && (
+                          <div className="p-2 rounded-md bg-indigo-50/80 border border-indigo-200 text-xs text-indigo-950">
+                            <span className="font-bold block text-[11px] text-indigo-700 mb-0.5">
+                              Orientação para a Equipe
+                            </span>
+                            <p className="whitespace-pre-line">{ev.orientacoesEquipe}</p>
+                          </div>
+                        )}
+
+                        {orientIndividuais.length > 0 && (
+                          <div className="space-y-1">
+                            {orientIndividuais.map((o) => (
+                              <div
+                                key={o.id}
+                                className="p-2 rounded-md bg-amber-50/80 border border-amber-200 text-xs text-amber-950"
+                              >
+                                <span className="font-bold block text-[11px] text-amber-800 mb-0.5">
+                                  Orientação Individual ({o.colaboradorNome})
+                                </span>
+                                <p className="whitespace-pre-line">{o.texto}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {tarefasVisiveis.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                              <span className="flex items-center gap-1">
+                                <ClipboardList size={12} className="text-indigo-600" />
+                                Tarefas ({prog.concluidas}/{prog.total})
+                              </span>
+                              <span className="text-emerald-700">{prog.percentual}%</span>
+                            </div>
+
+                            <div className="space-y-1">
+                              {tarefasVisiveis.map((t) => (
+                                <label
+                                  key={t.id}
+                                  className="flex items-start gap-2 p-2 rounded-md bg-white dark:bg-slate-900 border border-slate-200 cursor-pointer hover:border-indigo-300 text-xs"
+                                >
+                                  <Checkbox
+                                    checked={t.concluida}
+                                    onCheckedChange={() =>
+                                      handleToggleTarefaNoEvento(ev.id, t.id)
+                                    }
+                                    className="mt-0.5"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <span
+                                      className={`block font-medium ${
+                                        t.concluida ? 'line-through text-slate-400' : 'text-slate-800'
+                                      }`}
+                                    >
+                                      {t.titulo}
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[10px] ${
+                                          t.escopo === 'individual'
+                                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        }`}
+                                      >
+                                        {t.escopo === 'individual'
+                                          ? `Individual: ${t.responsavelNome || 'Colaborador'}`
+                                          : 'Equipe'}
+                                      </Badge>
+                                      {t.prazo && (
+                                        <span className="text-[10px] text-slate-400">
+                                          Prazo: {t.prazo.split('-').reverse().join('/')}
+                                        </span>
+                                      )}
+                                      {t.concluida && t.concluidaPor && (
+                                        <span className="text-[10px] text-emerald-600">
+                                          ✓ por {t.concluidaPor}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-center justify-end gap-1 pt-1 border-t border-slate-200/60 dark:border-slate-800">
                     <Button

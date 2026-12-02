@@ -23,6 +23,7 @@ import {
 import {
   calcularPontuacaoTotal,
   formatarRotuloAlternativa,
+  formatarTextoRicoQuestao,
   gerarHtmlImpressaoDocumento,
   isModoPaginaInteira,
   renderMathToHtml,
@@ -151,6 +152,40 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
   const ciclos = configAcademica?.ciclos || DEFAULT_CONFIG_ACADEMICA.ciclos;
 
   const [activeView, setActiveView] = useState<'editor' | 'preview'>('editor');
+  const [previewFitMode, setPreviewFitMode] = useState<'page' | 'width'>('width');
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const [previewStageSize, setPreviewStageSize] = useState<{ width: number; height: number }>({
+    width: 640,
+    height: 760,
+  });
+
+  useEffect(() => {
+    const el = previewStageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setPreviewStageSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, activeView]);
+
+  const A4_W = 794;
+  const A4_H = 1123;
+  const previewScale = useMemo(() => {
+    const availW = Math.max(240, previewStageSize.width - 12);
+    const availH = Math.max(300, previewStageSize.height - 12);
+    const scaleW = availW / A4_W;
+    const scaleH = availH / A4_H;
+    if (previewFitMode === 'width') {
+      return Math.max(0.3, scaleW);
+    }
+    return Math.min(1, Math.max(0.3, Math.min(scaleW, scaleH)));
+  }, [previewStageSize, previewFitMode]);
   const [titulo, setTitulo] = useState('');
   const [instrucoes, setInstrucoes] = useState('');
   const [paginaInteira, setPaginaInteira] = useState(false);
@@ -160,11 +195,15 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
   const [dataAplicacao, setDataAplicacao] = useState('');
   const [questoes, setQuestoes] = useState<QuestaoItem[]>([createEmptyQuestion('multipla_escolha')]);
 
-  // Estados auxiliares para Negrito, Equações e Imagens por questão
+  // Estados auxiliares para Negrito, Equações e Imagens por questão e por resposta
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const optionInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [mathPanelQId, setMathPanelQId] = useState<string | null>(null);
   const [mathDraft, setMathDraft] = useState('\\frac{a}{b}');
   const [mathDisplayMode, setMathDisplayMode] = useState(false);
+  const [mathOptionTarget, setMathOptionTarget] = useState<{ qId: string; opId: string } | null>(null);
+  const [optionMathDraft, setOptionMathDraft] = useState('\\frac{a}{b}');
+  const [imageOptionTarget, setImageOptionTarget] = useState<{ qId: string; opId: string } | null>(null);
   const [imagePanelQId, setImagePanelQId] = useState<string | null>(null);
 
   const MATH_TEMPLATES = [
@@ -196,6 +235,35 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
     const selected = current.slice(start, end) || placeholder;
     const nextText = `${current.slice(0, start)}${before}${selected}${after}${current.slice(end)}`;
     handleUpdateQuestion(qId, { enunciado: nextText });
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorPos = start + before.length + selected.length + after.length;
+      el.setSelectionRange(cursorPos, cursorPos);
+    });
+  };
+
+  const insertSnippetInOption = (
+    qId: string,
+    opId: string,
+    before: string,
+    after = '',
+    placeholder = ''
+  ) => {
+    const key = `${qId}:${opId}`;
+    const el = optionInputRefs.current[key];
+    const current =
+      questoes.find((q) => q.id === qId)?.opcoes?.find((o) => o.id === opId)?.texto || '';
+
+    if (!el) {
+      handleUpdateOption(qId, opId, `${current}${before}${placeholder}${after}`);
+      return;
+    }
+
+    const start = el.selectionStart ?? current.length;
+    const end = el.selectionEnd ?? current.length;
+    const selected = current.slice(start, end) || placeholder;
+    const nextText = `${current.slice(0, start)}${before}${selected}${after}${current.slice(end)}`;
+    handleUpdateOption(qId, opId, nextText);
     requestAnimationFrame(() => {
       el.focus();
       const cursorPos = start + before.length + selected.length + after.length;
@@ -341,6 +409,125 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
     );
   };
 
+  const handleUpdateOptionFields = (
+    qId: string,
+    opId: string,
+    patch: { texto?: string; imagemUrl?: string; imagemLarguraPx?: number }
+  ) => {
+    setQuestoes((prev) =>
+      prev.map((q) =>
+        q.id === qId
+          ? {
+              ...q,
+              opcoes: (q.opcoes || []).map((o) =>
+                o.id === opId ? { ...o, ...patch } : o
+              ),
+            }
+          : q
+      )
+    );
+  };
+
+  const handleUploadImageForOption = (qId: string, opId: string, file?: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Selecione um arquivo de imagem válido.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      toast.error('A imagem deve ter no máximo 4MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        handleUpdateOptionFields(qId, opId, {
+          imagemUrl: reader.result,
+          imagemLarguraPx: 140,
+        });
+        toast.success('Imagem adicionada à alternativa!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddImagesAsOptions = async (qId: string, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    const validFiles: File[] = [];
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) {
+        toast.error(`"${file.name}" não é uma imagem válida.`);
+        continue;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        toast.error(`"${file.name}" excede o limite de 4MB.`);
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (validFiles.length === 0) return;
+
+    const dataUrls = await Promise.all(
+      validFiles.map(
+        (file) =>
+          new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+
+    const urls = dataUrls.filter((u): u is string => Boolean(u));
+    if (urls.length === 0) return;
+
+    const now = Date.now();
+    setQuestoes((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        const nextOpcoes = (q.opcoes || []).map((o) => ({ ...o }));
+        let urlIdx = 0;
+
+        // Aproveita slots padrão vazios ou com texto "Opção 1", "Opção 2"...
+        for (let i = 0; i < nextOpcoes.length && urlIdx < urls.length; i++) {
+          const op = nextOpcoes[i];
+          const isPlaceholder =
+            !op.imagemUrl &&
+            (op.texto.trim() === '' || /^opção\s+\d+$/i.test(op.texto.trim()));
+          if (isPlaceholder) {
+            nextOpcoes[i] = {
+              ...op,
+              texto: '',
+              imagemUrl: urls[urlIdx],
+              imagemLarguraPx: 140,
+            };
+            urlIdx += 1;
+          }
+        }
+
+        // Cria novas alternativas para as imagens restantes
+        while (urlIdx < urls.length) {
+          nextOpcoes.push({
+            id: `${qId}-o${now}-${urlIdx}`,
+            texto: '',
+            correta: false,
+            imagemUrl: urls[urlIdx],
+            imagemLarguraPx: 140,
+          });
+          urlIdx += 1;
+        }
+
+        return { ...q, opcoes: nextOpcoes };
+      })
+    );
+
+    toast.success(`${urls.length} imagem(ns) adicionada(s) como alternativa(s)!`);
+  };
+
   const handleToggleOptionCorrect = (qId: string, opId: string, isSingle: boolean) => {
     setQuestoes((prev) =>
       prev.map((q) => {
@@ -430,7 +617,7 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[92vh] flex flex-col p-0 overflow-hidden bg-slate-50">
+      <DialogContent className="sm:max-w-4xl lg:max-w-[96vw] xl:max-w-[1480px] h-[94vh] max-h-[94vh] flex flex-col p-0 overflow-hidden bg-slate-50">
         <DialogHeader className="px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -452,7 +639,7 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
               </DialogDescription>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start sm:self-auto">
+            <div className="flex lg:hidden items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200 self-start sm:self-auto">
               <Button
                 type="button"
                 size="sm"
@@ -480,8 +667,12 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
-          {activeView === 'editor' ? (
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+          <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 min-h-0 overflow-hidden">
+            <div
+              className={`flex-1 lg:col-span-6 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 ${
+                activeView === 'editor' ? 'block' : 'hidden lg:block'
+              }`}
+            >
               {/* Card de Título (estilo Google Forms) */}
               <div
                 className={`bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden border-t-4 ${
@@ -869,62 +1060,296 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
                         q.tipo === 'caixas_selecao' ||
                         q.tipo === 'verdadeiro_falso') && (
                         <div className="space-y-2 pl-1">
-                          {(q.opcoes || []).map((op, opIdx) => (
-                            <div key={op.id} className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleToggleOptionCorrect(
-                                    q.id,
-                                    op.id,
-                                    q.tipo === 'multipla_escolha' || q.tipo === 'verdadeiro_falso'
-                                  )
-                                }
-                                title="Marcar como resposta correta (gabarito)"
-                                className={`h-6 w-6 rounded-full flex items-center justify-center border text-[10px] font-bold shrink-0 transition-colors ${
-                                  op.correta
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                    : 'bg-white text-slate-500 border-slate-300 hover:border-emerald-400'
-                                }`}
-                              >
-                                {op.correta ? (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                ) : (
-                                  formatarRotuloAlternativa(opIdx, formatacao.numeracaoAlternativas).replace(/[()]/g, '')
+                          {(q.opcoes || []).map((op, opIdx) => {
+                            const isOptionMathOpen =
+                              mathOptionTarget?.qId === q.id && mathOptionTarget?.opId === op.id;
+                            const isOptionImageOpen =
+                              imageOptionTarget?.qId === q.id && imageOptionTarget?.opId === op.id;
+                            const hasRichContent =
+                              op.texto.includes('$') || op.texto.includes('**');
+
+                            return (
+                              <div key={op.id} className="space-y-1.5">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleOptionCorrect(
+                                        q.id,
+                                        op.id,
+                                        q.tipo === 'multipla_escolha' || q.tipo === 'verdadeiro_falso'
+                                      )
+                                    }
+                                    title="Marcar como resposta correta (gabarito)"
+                                    className={`h-6 w-6 rounded-full flex items-center justify-center border text-[10px] font-bold shrink-0 transition-colors ${
+                                      op.correta
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-slate-500 border-slate-300 hover:border-emerald-400'
+                                    }`}
+                                  >
+                                    {op.correta ? (
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                    ) : (
+                                      formatarRotuloAlternativa(opIdx, formatacao.numeracaoAlternativas).replace(/[()]/g, '')
+                                    )}
+                                  </button>
+
+                                  <Input
+                                    ref={(el) => {
+                                      optionInputRefs.current[`${q.id}:${op.id}`] = el;
+                                    }}
+                                    value={op.texto}
+                                    onChange={(e) => handleUpdateOption(q.id, op.id, e.target.value)}
+                                    placeholder={`Alternativa ${opIdx + 1} (aceita **negrito** ou $equação$)`}
+                                    className="h-7 text-xs flex-1"
+                                  />
+
+                                  <Button
+                                    type="button"
+                                    variant={isOptionMathOpen ? 'default' : 'outline'}
+                                    size="sm"
+                                    className={`h-7 px-2 text-[11px] shrink-0 ${
+                                      isOptionMathOpen
+                                        ? 'bg-purple-600 hover:bg-purple-700 text-white'
+                                        : 'text-slate-600 hover:bg-purple-50 hover:text-purple-700'
+                                    }`}
+                                    onClick={() => {
+                                      setMathOptionTarget((prev) =>
+                                        prev?.qId === q.id && prev?.opId === op.id
+                                          ? null
+                                          : { qId: q.id, opId: op.id }
+                                      );
+                                      setImageOptionTarget(null);
+                                      setMathPanelQId(null);
+                                      setImagePanelQId(null);
+                                    }}
+                                    title="Inserir equação matemática nesta resposta"
+                                  >
+                                    <Sigma className="h-3 w-3 mr-0.5" /> Eq.
+                                  </Button>
+
+                                  <Button
+                                    type="button"
+                                    variant={isOptionImageOpen || op.imagemUrl ? 'default' : 'outline'}
+                                    size="sm"
+                                    className={`h-7 px-2 text-[11px] shrink-0 ${
+                                      isOptionImageOpen
+                                        ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                        : op.imagemUrl
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                        : 'text-slate-600 hover:bg-blue-50 hover:text-blue-700'
+                                    }`}
+                                    onClick={() => {
+                                      setImageOptionTarget((prev) =>
+                                        prev?.qId === q.id && prev?.opId === op.id
+                                          ? null
+                                          : { qId: q.id, opId: op.id }
+                                      );
+                                      setMathOptionTarget(null);
+                                      setMathPanelQId(null);
+                                      setImagePanelQId(null);
+                                    }}
+                                    title="Adicionar ou editar imagem nesta alternativa"
+                                  >
+                                    <ImageIcon className="h-3 w-3 mr-0.5" /> {op.imagemUrl ? 'Img ✓' : 'Img'}
+                                  </Button>
+
+                                  {q.tipo !== 'verdadeiro_falso' && (q.opcoes?.length || 0) > 1 && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                                      onClick={() => handleRemoveOption(q.id, op.id)}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+
+                                {/* Prévia renderizada da resposta quando contém equação ou negrito */}
+                                {hasRichContent && (
+                                  <div className="ml-8 bg-slate-50 rounded border border-slate-200 px-2.5 py-1 text-xs text-slate-800 flex items-center gap-1.5">
+                                    <span className="text-[10px] text-slate-400 shrink-0">Prévia:</span>
+                                    <span
+                                      dangerouslySetInnerHTML={{
+                                        __html: formatarTextoRicoQuestao(op.texto),
+                                      }}
+                                    />
+                                  </div>
                                 )}
-                              </button>
 
-                              <Input
-                                value={op.texto}
-                                onChange={(e) => handleUpdateOption(q.id, op.id, e.target.value)}
-                                placeholder={`Alternativa ${opIdx + 1} (pode deixar vazia)`}
-                                className="h-7 text-xs flex-1"
-                              />
+                                {/* Painel Inline de Equações para esta resposta */}
+                                {isOptionMathOpen && (
+                                  <div className="ml-8 p-2.5 rounded-lg bg-purple-50/70 border border-purple-200 space-y-2">
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {MATH_TEMPLATES.map((tpl) => (
+                                        <button
+                                          key={tpl.label}
+                                          type="button"
+                                          onClick={() =>
+                                            setOptionMathDraft((prev) =>
+                                              prev ? `${prev} ${tpl.expr}` : tpl.expr
+                                            )
+                                          }
+                                          className="px-2 py-0.5 text-[11px] rounded bg-white border border-purple-200 text-purple-800 hover:bg-purple-100 font-medium"
+                                        >
+                                          {tpl.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div className="flex flex-col sm:flex-row gap-2">
+                                      <Input
+                                        value={optionMathDraft}
+                                        onChange={(e) => setOptionMathDraft(e.target.value)}
+                                        placeholder="Ex: \\frac{3}{4} ou x^{2} + 2"
+                                        className="h-7 text-xs font-mono bg-white flex-1"
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        className="h-7 text-xs bg-purple-600 hover:bg-purple-700 text-white shrink-0"
+                                        onClick={() => {
+                                          if (!optionMathDraft.trim()) return;
+                                          insertSnippetInOption(
+                                            q.id,
+                                            op.id,
+                                            '$',
+                                            '$',
+                                            optionMathDraft.trim()
+                                          );
+                                          setMathOptionTarget(null);
+                                        }}
+                                      >
+                                        Inserir na resposta
+                                      </Button>
+                                    </div>
+                                    {optionMathDraft.trim() && (
+                                      <div className="bg-white rounded border border-purple-100 px-3 py-1.5 text-xs text-slate-800">
+                                        <span className="text-[10px] text-slate-400 mr-2">Prévia:</span>
+                                        <span
+                                          dangerouslySetInnerHTML={{
+                                            __html: renderMathToHtml(optionMathDraft, false),
+                                          }}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
 
-                              {q.tipo !== 'verdadeiro_falso' && (q.opcoes?.length || 0) > 1 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-slate-400 hover:text-rose-600"
-                                  onClick={() => handleRemoveOption(q.id, op.id)}
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          ))}
+                                {/* Painel Inline de Imagem para esta alternativa */}
+                                {(isOptionImageOpen || op.imagemUrl) && (
+                                  <div className="ml-8 p-2.5 rounded-lg bg-blue-50/60 border border-blue-200 space-y-2">
+                                    {isOptionImageOpen && (
+                                      <div className="flex flex-col sm:flex-row gap-2 items-center">
+                                        <label className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md bg-white border border-blue-300 text-blue-700 hover:bg-blue-50 text-xs font-medium cursor-pointer shrink-0">
+                                          <Upload className="h-3.5 w-3.5" />
+                                          Enviar imagem
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={(e) =>
+                                              handleUploadImageForOption(q.id, op.id, e.target.files?.[0])
+                                            }
+                                          />
+                                        </label>
+                                        <Input
+                                          value={op.imagemUrl?.startsWith('data:') ? '' : op.imagemUrl || ''}
+                                          onChange={(e) =>
+                                            handleUpdateOptionFields(q.id, op.id, {
+                                              imagemUrl: e.target.value.trim() || undefined,
+                                              imagemLarguraPx: op.imagemLarguraPx || 140,
+                                            })
+                                          }
+                                          placeholder="Ou cole a URL da imagem (https://...)"
+                                          className="h-7 text-xs bg-white flex-1"
+                                        />
+                                      </div>
+                                    )}
+
+                                    {op.imagemUrl && (
+                                      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded border border-blue-100">
+                                        <img
+                                          src={op.imagemUrl}
+                                          alt={`Alternativa ${opIdx + 1}`}
+                                          className="h-14 max-w-[140px] object-contain rounded border border-slate-200 bg-slate-50"
+                                        />
+                                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-600">
+                                          <span>Tamanho:</span>
+                                          {[
+                                            { label: 'P', px: 90 },
+                                            { label: 'M', px: 140 },
+                                            { label: 'G', px: 200 },
+                                            { label: 'GG', px: 260 },
+                                          ].map((sz) => (
+                                            <button
+                                              key={sz.px}
+                                              type="button"
+                                              onClick={() =>
+                                                handleUpdateOptionFields(q.id, op.id, {
+                                                  imagemLarguraPx: sz.px,
+                                                })
+                                              }
+                                              className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                                (op.imagemLarguraPx || 140) === sz.px
+                                                  ? 'bg-blue-600 text-white border-blue-600'
+                                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                              }`}
+                                            >
+                                              {sz.label}
+                                            </button>
+                                          ))}
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-6 px-2 text-[11px] text-rose-600 hover:bg-rose-50 ml-1"
+                                            onClick={() => {
+                                              handleUpdateOptionFields(q.id, op.id, {
+                                                imagemUrl: undefined,
+                                              });
+                                              setImageOptionTarget(null);
+                                            }}
+                                          >
+                                            <Trash2 className="h-3 w-3 mr-1" /> Remover
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
 
                           {q.tipo !== 'verdadeiro_falso' && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs text-purple-700 hover:bg-purple-50 px-2"
-                              onClick={() => handleAddOption(q.id)}
-                            >
-                              <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar opção
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs text-purple-700 hover:bg-purple-50 px-2"
+                                onClick={() => handleAddOption(q.id)}
+                              >
+                                <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar opção
+                              </Button>
+
+                              <label className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 text-xs font-medium cursor-pointer transition-colors">
+                                <ImageIcon className="h-3.5 w-3.5" />
+                                Adicionar imagens como alternativas
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleAddImagesAsOptions(q.id, e.target.files);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
                           )}
                         </div>
                       )}
@@ -1039,20 +1464,49 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
                 </Button>
               </div>
             </div>
-          ) : (
-            <div className="flex-1 overflow-y-auto p-4 bg-slate-200/70 flex flex-col items-center gap-3">
-              <div className="flex flex-wrap items-center justify-between w-full max-w-[794px] bg-white px-3 py-2 rounded-lg border border-slate-200 text-xs">
-                <span className="text-slate-600 font-medium">
+
+            <div
+              className={`flex-1 lg:col-span-6 min-h-0 p-3 bg-slate-200/70 lg:border-l lg:border-slate-200 flex-col items-center gap-2.5 overflow-hidden ${
+                activeView === 'preview' ? 'flex' : 'hidden lg:flex'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between w-full bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs gap-2 shrink-0">
+                <span className="text-slate-600 font-medium flex items-center gap-1.5">
+                  <Eye className="h-3.5 w-3.5 text-purple-600 shrink-0" />
                   {modoPaginaInteiraAtivo
-                    ? 'Modo Página Inteira ativo — sem cabeçalho e sem borda'
-                    : 'Aplicando formatação de Configurações → Pedagógico → Avaliações e Atividades'}
+                    ? 'Folha A4 — Página Inteira'
+                    : 'Folha A4 em tempo real'}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewFitMode('width')}
+                      className={`px-2 py-0.5 text-[11px] rounded font-medium transition-colors ${
+                        previewFitMode === 'width'
+                          ? 'bg-white text-purple-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Largura 100%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewFitMode('page')}
+                      className={`px-2 py-0.5 text-[11px] rounded font-medium transition-colors ${
+                        previewFitMode === 'page'
+                          ? 'bg-white text-purple-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Folha Inteira
+                    </button>
+                  </div>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs"
+                    className="h-7 text-xs px-2"
                     onClick={() => abrirImpressaoDocumento(draftDoc, formatacao, true)}
                   >
                     <Printer className="h-3.5 w-3.5 mr-1" /> Gabarito
@@ -1060,21 +1514,44 @@ export const AvaliacaoAtividadeBuilderModal: React.FC<AvaliacaoAtividadeBuilderM
                   <Button
                     type="button"
                     size="sm"
-                    className="h-7 text-xs bg-slate-800 hover:bg-slate-900 text-white"
+                    className="h-7 text-xs px-2.5 bg-slate-800 hover:bg-slate-900 text-white"
                     onClick={() => abrirImpressaoDocumento(draftDoc, formatacao, false)}
                   >
-                    <Printer className="h-3.5 w-3.5 mr-1" /> Imprimir / PDF
+                    <Printer className="h-3.5 w-3.5 mr-1" /> PDF
                   </Button>
                 </div>
               </div>
 
-              <iframe
-                title="Pré-visualização A4"
-                srcDoc={previewHtml}
-                className="w-full max-w-[794px] min-h-[540px] flex-1 bg-white shadow-md rounded border border-slate-300"
-              />
+              <div
+                ref={previewStageRef}
+                className={`w-full flex-1 min-h-0 flex justify-center ${
+                  previewFitMode === 'page'
+                    ? 'items-center overflow-hidden'
+                    : 'items-start overflow-y-auto'
+                }`}
+              >
+                <div
+                  className="relative bg-white shadow-md rounded border border-slate-300 overflow-hidden shrink-0"
+                  style={{
+                    width: `${Math.round(A4_W * previewScale)}px`,
+                    height: `${Math.round(A4_H * previewScale)}px`,
+                  }}
+                >
+                  <iframe
+                    title="Pré-visualização A4"
+                    srcDoc={previewHtml}
+                    className="border-0 bg-white block"
+                    style={{
+                      width: `${A4_W}px`,
+                      height: `${A4_H}px`,
+                      transform: `scale(${previewScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                  />
+                </div>
+              </div>
             </div>
-          )}
+          </div>
 
           <DialogFooter className="px-6 py-3 bg-white border-t border-slate-200 flex-shrink-0 flex items-center justify-between sm:justify-between">
             <Button

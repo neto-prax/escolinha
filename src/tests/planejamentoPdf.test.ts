@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agruparPlanosPorDiaNoMes,
+  criarPlanejamentoExemploParaTestePdf,
   gerarHtmlPdfPlanejamento,
+  isLocalPreviewEnvironment,
   ordenarPlanosParaPdf,
 } from '../utils/planejamentoPdf';
 import { PlanejamentoAulaItem } from '../types/pedagogico';
@@ -94,5 +96,19 @@ describe('Gerador de PDF A4 Mensal do Planejamento (no mínimo 1 dia por folha)'
     assert.ok(html.includes('EF01MA06'));
     assert.ok(html.includes('Detalhar metodologia'));
     assert.ok(html.includes('Assinatura da Coordenação Pedagógica'));
+  });
+
+  it('deve detectar ambiente local corretamente e gerar planejamento fictício de 3 dias no mês ativo', () => {
+    assert.equal(isLocalPreviewEnvironment('localhost', false), true);
+    assert.equal(isLocalPreviewEnvironment('127.0.0.1', false), true);
+    assert.equal(isLocalPreviewEnvironment('app.purpleedu.com.br', false), false);
+    assert.equal(isLocalPreviewEnvironment('app.purpleedu.com.br', true), true);
+
+    const exemplos = criarPlanejamentoExemploParaTestePdf('2026-12');
+    const grupos = agruparPlanosPorDiaNoMes(exemplos, '2026-12');
+    assert.equal(grupos.length, 3);
+    assert.ok(exemplos.some((p) => p.revisaoStatus === 'aprovado'));
+    assert.ok(exemplos.some((p) => p.revisaoStatus === 'pendente'));
+    assert.ok(exemplos.some((p) => p.revisaoStatus === 'precisa_revisao'));
   });
 });

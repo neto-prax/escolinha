@@ -37,6 +37,11 @@ import {
   resolverEstadoVisualPlano,
   resolverRevisaoStatusAposEdicao,
 } from '@/utils/rotinaAulasCalendario';
+import {
+  calcularProgressoTarefasEvento,
+  filtrarOrientacoesIndividuaisParaUsuario,
+  filtrarTarefasParaUsuario,
+} from '@/utils/eventosEquipeTarefas';
 import { useAuth } from '@/contexts/AuthContext';
 import { Aluno } from '@/types/aluno';
 import {
@@ -1508,30 +1513,66 @@ export const TeacherDashboard: React.FC = () => {
               {proximosEventos.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhum evento futuro cadastrado.</p>
               ) : (
-                proximosEventos.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border text-xs flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-800 dark:text-slate-100">{ev.titulo}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {format(parseISO(ev.dataInicio), "dd 'de' MMM", { locale: ptBR })}
-                        {ev.dataFim ? ` até ${format(parseISO(ev.dataFim), "dd 'de' MMM", { locale: ptBR })}` : ''}
-                      </p>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] shrink-0 ${
-                        !ev.temAula
-                          ? 'bg-rose-100 text-rose-800 border-rose-300'
-                          : 'bg-purple-100 text-purple-800 border-purple-300'
-                      }`}
+                proximosEventos.map((ev) => {
+                  const ctx = {
+                    isGestor: isReviewer,
+                    colaboradorIds: professorIdsPermitidos,
+                    colaboradorNomes: professorNomesPermitidos,
+                  };
+                  const tarefasVisiveis = filtrarTarefasParaUsuario(ev.tarefas, ctx);
+                  const orientIndiv = filtrarOrientacoesIndividuaisParaUsuario(
+                    ev.orientacoesIndividuais,
+                    ctx
+                  );
+                  const prog = calcularProgressoTarefasEvento(tarefasVisiveis);
+
+                  return (
+                    <div
+                      key={ev.id}
+                      className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border text-xs space-y-1.5"
                     >
-                      {!ev.temAula ? 'Sem Aula' : 'Com Aula'}
-                    </Badge>
-                  </div>
-                ))
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-800 dark:text-slate-100">{ev.titulo}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {format(parseISO(ev.dataInicio), "dd 'de' MMM", { locale: ptBR })}
+                            {ev.dataFim ? ` até ${format(parseISO(ev.dataFim), "dd 'de' MMM", { locale: ptBR })}` : ''}
+                          </p>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] shrink-0 ${
+                            !ev.temAula
+                              ? 'bg-rose-100 text-rose-800 border-rose-300'
+                              : 'bg-purple-100 text-purple-800 border-purple-300'
+                          }`}
+                        >
+                          {!ev.temAula ? 'Sem Aula' : 'Com Aula'}
+                        </Badge>
+                      </div>
+
+                      {(ev.orientacoesEquipe || orientIndiv.length > 0 || prog.total > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                          {ev.orientacoesEquipe && (
+                            <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 border-indigo-200">
+                              Orientação da Equipe
+                            </Badge>
+                          )}
+                          {orientIndiv.length > 0 && (
+                            <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200">
+                              {orientIndiv.length} Orientação Individual
+                            </Badge>
+                          )}
+                          {prog.total > 0 && (
+                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                              Tarefas: {prog.concluidas}/{prog.total}
+                            </Badge>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </CardContent>
           </Card>

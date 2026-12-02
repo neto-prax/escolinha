@@ -239,5 +239,65 @@ describe('Formatação de Avaliações e Atividades (Google Forms + Página Inte
       assert.ok(!htmlVazias.includes('class="pontos"'));
       assert.ok(htmlComTexto.includes('class="folha-pagina-inteira"'));
     });
+
+    it('deve renderizar equações matemáticas dentro das alternativas de resposta no PDF A4', () => {
+      const docEqRespostas: AvaliacaoAtividadeDocumento = {
+        ...baseDoc,
+        questoes: [
+          {
+            id: 'eq-resp-1',
+            tipo: 'multipla_escolha',
+            enunciado: 'Resolva a expressão:',
+            pontos: 2,
+            opcoes: [
+              { id: 'a', texto: '$\\frac{3}{4}$', correta: true },
+              { id: 'b', texto: '$x^{2} + 2$', correta: false },
+              { id: 'c', texto: '$\\sqrt{16} = 4$', correta: false },
+            ],
+          },
+        ],
+      };
+
+      const html = gerarHtmlImpressaoDocumento(docEqRespostas, DEFAULT_FORMATACAO_AVALIACAO_ATIVIDADE);
+      assert.ok(html.includes('class="math-frac"'));
+      assert.ok(html.includes('<sup>2</sup>'));
+      assert.ok(html.includes('class="math-sqrt"'));
+    });
+
+    it('deve renderizar imagens dentro das alternativas de resposta (com ou sem texto) no PDF A4', () => {
+      const docImgRespostas: AvaliacaoAtividadeDocumento = {
+        ...baseDoc,
+        questoes: [
+          {
+            id: 'img-resp-1',
+            tipo: 'multipla_escolha',
+            enunciado: 'Qual figura representa um triângulo?',
+            pontos: 2,
+            opcoes: [
+              {
+                id: 'a',
+                texto: '',
+                correta: true,
+                imagemUrl: 'data:image/png;base64,iVBORw0KGgo=',
+                imagemLarguraPx: 180,
+              },
+              {
+                id: 'b',
+                texto: 'Quadrado',
+                correta: false,
+                imagemUrl: 'https://exemplo.com/quadrado.png',
+                imagemLarguraPx: 120,
+              },
+            ],
+          },
+        ],
+      };
+
+      const html = gerarHtmlImpressaoDocumento(docImgRespostas, DEFAULT_FORMATACAO_AVALIACAO_ATIVIDADE);
+      assert.ok(html.includes('class="opcao-imagem"'));
+      assert.ok(html.includes('max-width: 180px'));
+      assert.ok(html.includes('https://exemplo.com/quadrado.png'));
+      assert.ok(html.includes('max-width: 120px'));
+    });
   });
 });

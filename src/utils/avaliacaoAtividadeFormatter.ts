@@ -398,8 +398,14 @@ export function gerarHtmlImpressaoDocumento(
           .map((op, idx) => {
             const altLabel = formatarRotuloAlternativa(idx, efetiva.numeracaoAlternativas);
             const gabaritoMark = comGabarito && op.correta ? ' <span class="gabarito-tag">✓ Correta</span>' : '';
-            const textoOpcao = op.texto && op.texto.trim().length > 0 ? formatarTextoRicoQuestao(op.texto) : '&nbsp;';
-            return `<div class="opcao-item">${marcador ? `<span class="caixa">${marcador}</span> ` : ''}<strong>${altLabel}</strong> ${textoOpcao}${gabaritoMark}</div>`;
+            const temTextoOp = Boolean(op.texto && op.texto.trim().length > 0);
+            const temImagemOp = Boolean(op.imagemUrl && op.imagemUrl.trim().length > 0);
+            const textoOpcao = temTextoOp ? formatarTextoRicoQuestao(op.texto) : temImagemOp ? '' : '&nbsp;';
+            const larguraOpPx = Math.max(48, Math.min(360, Number(op.imagemLarguraPx) || 140));
+            const imagemOpHtml = temImagemOp
+              ? `<div class="opcao-imagem-wrap"><img src="${escapeHtml(op.imagemUrl!)}" alt="Alternativa ${escapeHtml(altLabel)}" class="opcao-imagem" style="max-width: ${larguraOpPx}px;" /></div>`
+              : '';
+            return `<div class="opcao-item">${marcador ? `<span class="caixa">${marcador}</span> ` : ''}<strong>${altLabel}</strong> ${textoOpcao}${gabaritoMark}${imagemOpHtml}</div>`;
           })
           .join('')}</div>`;
       } else {
@@ -729,6 +735,19 @@ export function gerarHtmlImpressaoDocumento(
     }
     .opcao-item {
       margin-bottom: 3px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .opcao-imagem-wrap {
+      margin-top: 4px;
+      margin-left: 16px;
+    }
+    .opcao-imagem {
+      display: block;
+      width: auto;
+      max-height: 160px;
+      object-fit: contain;
+      border-radius: 4px;
     }
     .gabarito-tag {
       color: #047857;

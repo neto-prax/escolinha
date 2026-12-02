@@ -10,7 +10,7 @@ import { CalendarioEscolarTab } from '@/components/pedagogico/CalendarioEscolarT
 import { GoogleDriveSettings } from '@/components/settings/GoogleDriveSettings';
 import { AvaliacaoAtividadeFormatacaoSettings } from '@/components/settings/AvaliacaoAtividadeFormatacaoSettings';
 import { HorariosSegmentoSettings } from '@/components/settings/HorariosSegmentoSettings';
-import { Layers, Calculator, GraduationCap, MessageCircle, Settings2, Users, FileText, CalendarDays, ClipboardList, Clock } from 'lucide-react';
+import { Layers, Calculator, GraduationCap, MessageCircle, Settings2, Users, FileText, CalendarDays, ClipboardList, Clock, HardDrive } from 'lucide-react';
 
 interface PedagogicoSettingsProps {
   defaultTab?: 'turmas' | 'horarios-segmento' | 'docs-escolar' | 'avaliacoes-atividades' | 'materias' | 'ciclos-medias' | 'notas' | 'relatorio' | 'calendario';
@@ -21,93 +21,77 @@ export const PedagogicoSettings: React.FC<PedagogicoSettingsProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<string>(new URLSearchParams(window.location.search).get('sub') === 'drive' ? 'drive' : defaultTab);
 
+  const tabTriggerClass =
+    'justify-start gap-2 px-3 py-2 h-9 rounded-lg text-xs font-medium text-slate-600 transition-all hover:text-slate-900 hover:bg-white/70 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:font-semibold data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-purple-200';
+
   return (
-    <div className="space-y-6">
-      <div className="bg-white p-4 border rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <Settings2 className="text-purple-600" size={22} />
-            Configurações Pedagógicas
-          </h2>
-          <p className="text-xs text-slate-500">
-            Gerencie turmas, separação de setores, documentos escolares/contratos, currículo de disciplinas, ciclos, médias e boletins.
-          </p>
+    <div className="space-y-5">
+      <div className="bg-white px-5 py-4 border border-slate-200/90 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center shrink-0">
+            <Settings2 className="text-purple-600" size={20} />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+              Configurações Pedagógicas
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Gerencie turmas, horários por segmento, disciplinas, avaliações, ciclos, calendário e integrações.
+            </p>
+          </div>
         </div>
       </div>
 
-      <Tabs value={activeSubTab} onValueChange={setActiveSubTab} className="space-y-4">
-        <TabsList className="bg-slate-100 p-1 rounded-xl flex flex-wrap gap-1 border border-slate-200">
-          <TabsTrigger value="drive">Google Drive</TabsTrigger>
-          <TabsTrigger
-            value="turmas"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <Users className="h-3.5 w-3.5" />
-            Turmas & Horários
+      <Tabs value={activeSubTab} onValueChange={setActiveSubTab} className="space-y-5">
+        <TabsList className="h-auto w-full bg-slate-100/90 p-1.5 rounded-xl border border-slate-200/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1">
+          <TabsTrigger value="turmas" className={tabTriggerClass}>
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Turmas & Horários</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="horarios-segmento"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <Clock className="h-3.5 w-3.5" />
-            Horários por Segmento
+          <TabsTrigger value="horarios-segmento" className={tabTriggerClass}>
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Horários por Segmento</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="docs-escolar"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            Docs. Escolar
+          <TabsTrigger value="materias" className={tabTriggerClass}>
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Disciplinas & Matérias</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="avaliacoes-atividades"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <ClipboardList className="h-3.5 w-3.5" />
-            Avaliações e Atividades
+          <TabsTrigger value="avaliacoes-atividades" className={tabTriggerClass}>
+            <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Avaliações e Atividades</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="materias"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            Disciplinas & Matérias
+          <TabsTrigger value="calendario" className={tabTriggerClass}>
+            <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Calendário Escolar</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="ciclos-medias"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            Ciclos & Médias
+          <TabsTrigger value="ciclos-medias" className={tabTriggerClass}>
+            <Calculator className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Ciclos & Médias</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="notas"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <GraduationCap className="h-3.5 w-3.5" />
-            Notas & Boletins
+          <TabsTrigger value="notas" className={tabTriggerClass}>
+            <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Notas & Boletins</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="relatorio"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            Relatório Diário WhatsApp
+          <TabsTrigger value="docs-escolar" className={tabTriggerClass}>
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Docs. Escolar</span>
           </TabsTrigger>
 
-          <TabsTrigger
-            value="calendario"
-            className="gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-700 data-[state=active]:bg-white data-[state=active]:text-purple-700 data-[state=active]:shadow-sm"
-          >
-            <CalendarDays className="h-3.5 w-3.5" />
-            Calendário Escolar
+          <TabsTrigger value="relatorio" className={tabTriggerClass}>
+            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Relatório WhatsApp</span>
+          </TabsTrigger>
+
+          <TabsTrigger value="drive" className={tabTriggerClass}>
+            <HardDrive className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Google Drive</span>
           </TabsTrigger>
         </TabsList>
 

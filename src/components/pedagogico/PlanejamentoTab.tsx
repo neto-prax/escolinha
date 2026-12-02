@@ -18,7 +18,11 @@ import {
   resolverEstadoVisualPlano,
   resolverRevisaoStatusAposEdicao,
 } from '@/utils/rotinaAulasCalendario';
-import { abrirPdfPlanejamento } from '@/utils/planejamentoPdf';
+import {
+  abrirPdfPlanejamento,
+  criarPlanejamentoExemploParaTestePdf,
+  isLocalPreviewEnvironment,
+} from '@/utils/planejamentoPdf';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   EventoCalendarioEscolar,
@@ -654,6 +658,25 @@ export const PlanejamentoTab: React.FC = () => {
     }
   };
 
+  const isLocalPreview = isLocalPreviewEnvironment();
+
+  const handleTestarPdfLocal = () => {
+    const mesRef = format(currentMonth, 'yyyy-MM');
+    const mesLabel = format(currentMonth, "MMMM 'de' yyyy", { locale: ptBR });
+    const exemplos = criarPlanejamentoExemploParaTestePdf(mesRef);
+    const abriu = abrirPdfPlanejamento(exemplos, {
+      escolaNome: school?.name || 'Escola (Teste Local)',
+      escolaLogoUrl: school?.logo_url || null,
+      mesReferencia: mesRef,
+      mesLabel,
+      subtitulo: `Planejamento Mensal (Exemplo Local) — ${mesLabel}`,
+      filtrosResumo: 'Dados fictícios apenas para teste visual de formatação A4 (não salvos no sistema)',
+    });
+    if (!abriu) {
+      toast.error('Pop-up bloqueado pelo navegador. Permita pop-ups para visualizar o PDF de teste.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Header */}
@@ -668,6 +691,17 @@ export const PlanejamentoTab: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isLocalPreview && (
+            <Button
+              variant="outline"
+              onClick={handleTestarPdfLocal}
+              className="border-dashed border-amber-400 text-amber-800 bg-amber-50/70 hover:bg-amber-100 flex items-center gap-1.5 text-xs shadow-xs"
+              title="Visível apenas em ambiente local: abre um PDF mensal fictício (3 folhas / 1 dia por folha) sem salvar nada no banco"
+            >
+              <Printer size={15} className="text-amber-600" />
+              Testar PDF (Local)
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => handleGerarPdfPlanejamento()}

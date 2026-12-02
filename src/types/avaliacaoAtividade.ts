@@ -12,6 +12,8 @@ export interface QuestaoOpcao {
   id: string;
   texto: string;
   correta?: boolean;
+  imagemUrl?: string;
+  imagemLarguraPx?: number;
 }
 
 export interface QuestaoItem {

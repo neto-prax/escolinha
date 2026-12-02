@@ -605,6 +605,127 @@ export function gerarHtmlPdfPlanejamento(
 }
 
 /**
+ * Detecta se a aplicação está rodando em ambiente local (localhost / 127.0.0.1 / DEV).
+ * Usado para exibir botões auxiliares de teste de layout que nunca aparecem em produção.
+ */
+export function isLocalPreviewEnvironment(
+  hostname?: string,
+  isDev?: boolean
+): boolean {
+  const host =
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined'
+      ? window.location.hostname
+      : '';
+  const devFlag =
+    isDev !== undefined
+      ? isDev
+      : Boolean((import.meta as any)?.env?.DEV);
+
+  return (
+    devFlag ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1'
+  );
+}
+
+/**
+ * Gera um conjunto em memória (não salvo no banco) de planos de exemplo em 3 dias do mês
+ * para testar a formatação A4 mensal (1 dia por folha) em ambiente local.
+ */
+export function criarPlanejamentoExemploParaTestePdf(
+  mesReferencia: string
+): PlanejamentoAulaItem[] {
+  const mes = /^\d{4}-\d{2}$/.test(mesReferencia)
+    ? mesReferencia
+    : new Date().toISOString().slice(0, 7);
+
+  return [
+    {
+      id: 'preview-dia1-aula1',
+      turmaId: 'preview-turma-1',
+      turmaNome: '1º Ano A',
+      disciplinaId: 'preview-mat-1',
+      disciplinaNome: 'Língua Portuguesa',
+      cicloId: 'b1',
+      cicloNome: '1º Bimestre',
+      dataPrevista: `${mes}-02`,
+      horario: '07:30 - 08:20',
+      titulo: 'Leitura Compartilhada e Interpretação de Contos',
+      objetivosBncc: 'EF01LP16 — Ler e compreender, em colaboração com os colegas e com a ajuda do professor, textos narrativos curtos.',
+      conteudoProgramatico: 'Roda de leitura com identificação de personagens, cenário e sequência narrativa (início, meio e fim).',
+      metodologia: 'Leitura dialogada em círculo seguida de registro ilustrado no caderno.',
+      materiaisNecessarios: 'Livro paradidático, lápis de cor e folhas A4.',
+      tarefaCasa: 'Recontar a história para a família e desenhar a cena favorita.',
+      status: 'Planejada',
+      revisaoStatus: 'aprovado',
+      revisadoPor: 'Coordenação Pedagógica',
+    },
+    {
+      id: 'preview-dia1-aula2',
+      turmaId: 'preview-turma-1',
+      turmaNome: '1º Ano A',
+      disciplinaId: 'preview-mat-2',
+      disciplinaNome: 'Matemática',
+      cicloId: 'b1',
+      cicloNome: '1º Bimestre',
+      dataPrevista: `${mes}-02`,
+      horario: '08:20 - 09:10',
+      titulo: 'Adição com Material Dourado',
+      objetivosBncc: 'EF01MA06 — Construir fatos básicos da adição e utilizá-los em procedimentos de cálculo.',
+      conteudoProgramatico: 'Agrupamento de unidades em dezenas utilizando material concreto.',
+      metodologia: 'Atividade em duplas com desafios práticos na mesa.',
+      materiaisNecessarios: 'Kit de Material Dourado e fichas numéricas.',
+      tarefaCasa: 'Resolver exercícios 1 a 4 da página 28.',
+      status: 'Planejada',
+      revisaoStatus: 'pendente',
+    },
+    {
+      id: 'preview-dia2-aula1',
+      turmaId: 'preview-turma-1',
+      turmaNome: '1º Ano A',
+      disciplinaId: 'preview-mat-3',
+      disciplinaNome: 'Ciências Naturais',
+      cicloId: 'b1',
+      cicloNome: '1º Bimestre',
+      dataPrevista: `${mes}-03`,
+      horario: '09:30 - 10:20',
+      titulo: 'Partes das Plantas e Fotossíntese',
+      objetivosBncc: 'EF01CI01 — Comparar características de diferentes materiais e seres vivos presentes no ambiente.',
+      conteudoProgramatico: 'Raiz, caule, folhas, flores e frutos: funções principais e cuidados com o jardim da escola.',
+      metodologia: 'Observação guiada no pátio e montagem de cartaz coletivo.',
+      materiaisNecessarios: 'Lupas, cartolina, cola e etiquetas.',
+      status: 'Planejada',
+      revisaoStatus: 'precisa_revisao',
+      revisaoObservacao: 'Incluir atividade adaptada para alunos em fase inicial de alfabetização.',
+      revisadoPor: 'Coordenação Pedagógica',
+    },
+    {
+      id: 'preview-dia3-aula1',
+      turmaId: 'preview-turma-2',
+      turmaNome: '2º Ano B',
+      disciplinaId: 'preview-mat-4',
+      disciplinaNome: 'História & Geografia',
+      cicloId: 'b1',
+      cicloNome: '1º Bimestre',
+      dataPrevista: `${mes}-04`,
+      horario: '10:20 - 11:10',
+      titulo: 'O Bairro e os Pontos de Referência',
+      objetivosBncc: 'EF02GE08 — Identificar e elaborar diferentes formas de representação (desenhos, mapas mentais, maquetes).',
+      conteudoProgramatico: 'Mapeamento afetivo do trajeto casa-escola e identificação de espaços públicos do bairro.',
+      metodologia: 'Construção de mapa mental coletivo no quadro e registro individual.',
+      materiaisNecessarios: 'Papel kraft, canetinhas e régua.',
+      tarefaCasa: 'Entrevistar um responsável sobre como era o bairro há 10 anos.',
+      status: 'Planejada',
+      revisaoStatus: 'aprovado',
+      revisadoPor: 'Coordenação Pedagógica',
+    },
+  ];
+}
+
+/**
  * Abre a janela de impressão/PDF A4 mensal (1 dia por folha).
  * Retorna false caso o navegador bloqueie o pop-up.
  */

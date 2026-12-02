@@ -20,6 +20,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -74,6 +82,8 @@ import {
   RefreshCw,
   Copy,
   BookOpen,
+  MoreHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnoLetivoSelector } from '@/components/pedagogico/AnoLetivoSelector';
@@ -85,6 +95,7 @@ import {
 } from '@/utils/horariosSegmento';
 import { CriarTurmasEmMassaModal } from '@/components/pedagogico/CriarTurmasEmMassaModal';
 import { DisciplinasTurmaModal } from '@/components/pedagogico/DisciplinasTurmaModal';
+import { GeradorHorariosModal } from '@/components/pedagogico/GeradorHorariosModal';
 import { BulkTurmaDraft, buildBulkTurmasResult } from '@/utils/bulkTurmas';
 import {
   getDisciplinasDaTurma,
@@ -153,6 +164,7 @@ export const TurmasPedagogicoTab: React.FC = () => {
   const [isTurmaModalOpen, setIsTurmaModalOpen] = useState(false);
   const [isBulkCreateOpen, setIsBulkCreateOpen] = useState(false);
   const [isDisciplinasModalOpen, setIsDisciplinasModalOpen] = useState(false);
+  const [isGeradorHorariosOpen, setIsGeradorHorariosOpen] = useState(false);
   const [turmaParaDisciplinasId, setTurmaParaDisciplinasId] = useState<string | null>(null);
   const [editingTurma, setEditingTurma] = useState<TurmaPedagogica | null>(null);
 
@@ -1150,91 +1162,142 @@ export const TurmasPedagogicoTab: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
-      {/* Barra Superior com Métricas e Botão de Nova Turma */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 border rounded-xl shadow-sm">
-        <div>
-          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <GraduationCap className="text-purple-600" size={22} />
-            Gestão de Turmas e Grade de Horários
-          </h2>
-          <p className="text-xs text-slate-500">
-            Crie, edite configurações gerais e individuais por turma, vincule professores e construa a grade horária semanal.
-          </p>
+    <div className="space-y-5">
+      {/* Cabeçalho Organizado em 2 Níveis: Identidade + Ações Principais / Barra de Ferramentas */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+        {/* Nível 1: Título, Subtítulo e Ações Principais */}
+        <div className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center shrink-0">
+              <GraduationCap className="text-purple-600" size={20} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                  Gestão de Turmas e Grade de Horários
+                </h2>
+                <Badge
+                  variant="secondary"
+                  className="text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80"
+                >
+                  {turmasFiltradas.length} turma{turmasFiltradas.length !== 1 ? 's' : ''}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Organize séries, disciplinas, professores regentes/horistas e a grade horária semanal.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsBulkCreateOpen(true)}
+              className="h-9 px-3.5 text-xs font-medium border-slate-300 text-slate-700 hover:bg-slate-50 gap-1.5"
+              title="Escolha e edite todas as séries, letras, turnos e vagas de uma só vez"
+            >
+              <Layers size={15} className="text-purple-600" />
+              Criar em Massa
+            </Button>
+            <Button
+              data-tour="btn-nova-turma"
+              size="sm"
+              onClick={handleOpenNewTurma}
+              className="h-9 px-4 text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white gap-1.5 shadow-xs"
+            >
+              <Plus size={15} /> Nova Turma
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <TutorialButton onClick={() => setIsTutorialOpen(true)} />
-          <Button
-            data-tour="btn-sync"
-            variant="outline"
-            onClick={handleSyncCompleto}
-            className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
-            title="Padroniza todas as classes do Berçário ao Ensino Médio com Turma A padrão e sincroniza todos os alunos"
-          >
-            <Sparkles size={15} className="text-emerald-600" />
-            Sincronizar Alunos & Turmas
-          </Button>
-          <Button
-            variant="outline"
-            onClick={handleSepararFundamental}
-            className="border-purple-300 text-purple-700 hover:bg-purple-50 flex items-center gap-1.5 text-xs shadow-sm"
-            title="Corrige e separa automaticamente turmas e alunos entre Fundamental 1 (1º ao 5º ano) e Fundamental 2 (6º ao 9º ano)"
-          >
-            <Wand2 size={15} className="text-purple-600" />
-            Separar Fundamental 1 e 2
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setTurmaParaDisciplinasId(null);
-              setIsDisciplinasModalOpen(true);
-            }}
-            className="border-blue-300 text-blue-700 hover:bg-blue-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
-            title="Criar e editar disciplinas disponíveis para as turmas"
-          >
-            <BookOpen size={15} className="text-blue-600" />
-            Disciplinas
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => setIsBulkCreateOpen(true)}
-            className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 flex items-center gap-1.5 text-xs shadow-sm font-medium"
-            title="Escolha e edite todas as séries, letras, turnos e vagas de uma só vez"
-          >
-            <Layers size={15} className="text-indigo-600" />
-            Criar em Massa
-          </Button>
-          <Button
-            data-tour="btn-nova-turma"
-            onClick={handleOpenNewTurma}
-            className="bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-sm"
-          >
-            <Plus size={16} /> Nova Turma
-          </Button>
+
+        {/* Nível 2: Ações Pedagógicas e Ferramentas Secundárias */}
+        <div className="px-5 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsGeradorHorariosOpen(true)}
+              className="h-8 px-3 text-xs font-medium bg-white border-slate-200 text-slate-700 hover:border-purple-300 hover:text-purple-700 hover:bg-purple-50/40 gap-1.5 transition-colors"
+              title="Alocar professores (regentes e horistas) conforme disponibilidade, sem janelas e com aulas aglutinadas"
+            >
+              <Clock size={14} className="text-purple-600" />
+              Gerar Horários
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setTurmaParaDisciplinasId(null);
+                setIsDisciplinasModalOpen(true);
+              }}
+              className="h-8 px-3 text-xs font-medium bg-white border-slate-200 text-slate-700 hover:border-purple-300 hover:text-purple-700 hover:bg-purple-50/40 gap-1.5 transition-colors"
+              title="Criar e editar disciplinas disponíveis para as turmas"
+            >
+              <BookOpen size={14} className="text-blue-600" />
+              Disciplinas
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  data-tour="btn-sync"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 px-3 text-xs font-medium bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 gap-1.5"
+                >
+                  <Settings2 size={14} className="text-slate-500" />
+                  Ferramentas
+                  <ChevronDown size={13} className="text-slate-400" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel className="text-[11px] text-slate-500 font-semibold">
+                  Manutenção e Padronização
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleSyncCompleto} className="text-xs gap-2 cursor-pointer">
+                  <Sparkles size={14} className="text-emerald-600" />
+                  Sincronizar Alunos & Turmas
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleSepararFundamental} className="text-xs gap-2 cursor-pointer">
+                  <Wand2 size={14} className="text-purple-600" />
+                  Separar Fundamental 1 e 2
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <TutorialButton onClick={() => setIsTutorialOpen(true)} />
+          </div>
         </div>
       </div>
 
-      {/* Filtros e Busca */}
-      <div data-tour="filtros-busca" className="flex flex-col sm:flex-row items-center gap-3">
-        {/* Seletor de Ano com setas para avançar ou retroagir */}
+      {/* Barra Unificada de Filtros e Busca */}
+      <div
+        data-tour="filtros-busca"
+        className="bg-white p-3 border border-slate-200/90 rounded-xl shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+      >
         <AnoLetivoSelector
           anoAtivo={anoLetivoAtivo}
           onAnoChange={setAnoLetivoAtivo}
           showTodosOption={true}
         />
 
-        <div className="relative flex-1 w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
           <Input
             placeholder="Buscar por nome da turma, professor regente ou sala..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 text-xs"
+            className="pl-9 h-9 text-xs bg-slate-50/60 border-slate-200 focus:bg-white"
           />
         </div>
 
         <Select value={selectedSetorFilter} onValueChange={setSelectedSetorFilter}>
-          <SelectTrigger className="w-full sm:w-[220px] text-xs">
+          <SelectTrigger className="w-full sm:w-[220px] h-9 text-xs bg-slate-50/60 border-slate-200">
             <SelectValue placeholder="Filtrar por Setor" />
           </SelectTrigger>
           <SelectContent>
@@ -1354,20 +1417,32 @@ export const TurmasPedagogicoTab: React.FC = () => {
                 </CardHeader>
 
                 <CardContent className="space-y-3 pb-3">
-                  {/* Dados Individuais: Mensalidade, Turno e Sala */}
-                  <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-lg border text-center">
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Mensalidade</span>
-                      <strong className="text-xs text-emerald-700 font-bold">
-                        R$ {Number(turma.valorMensalidade || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Turno</span>
+                  {/* Dados Individuais: Mensalidade (apenas fora do modo pedagógico), Turno e Sala */}
+                  <div
+                    className={`grid ${
+                      pedagogicalOnly ? 'grid-cols-2' : 'grid-cols-3'
+                    } divide-x divide-slate-200/80 bg-slate-50/80 py-2.5 px-1 rounded-xl border border-slate-200/70 text-center`}
+                  >
+                    {!pedagogicalOnly && (
+                      <div className="px-2">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block">
+                          Mensalidade
+                        </span>
+                        <strong className="text-xs text-emerald-700 font-bold">
+                          R$ {Number(turma.valorMensalidade || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        </strong>
+                      </div>
+                    )}
+                    <div className="px-2">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block">
+                        Turno
+                      </span>
                       <strong className="text-xs text-slate-700 font-semibold">{turma.turno}</strong>
                     </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Sala</span>
+                    <div className="px-2">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block">
+                        Sala
+                      </span>
                       <strong className="text-xs text-slate-700 font-semibold truncate block" title={turma.sala}>
                         {turma.sala || 'N/D'}
                       </strong>
@@ -2628,6 +2703,16 @@ export const TurmasPedagogicoTab: React.FC = () => {
             setTurmasGlobais(updatedTurmas);
           }
         }}
+      />
+
+      {/* Modal Gerador Inteligente de Horários (Regente / Horista, Zero Janelas, Aulas Aglutinadas) */}
+      <GeradorHorariosModal
+        open={isGeradorHorariosOpen}
+        onOpenChange={setIsGeradorHorariosOpen}
+        turmas={turmasPedagogico}
+        materias={materias}
+        employees={employees}
+        onApplyTurmas={(turmasAtualizadas) => setTurmasPedagogico(turmasAtualizadas)}
       />
 
       {/* Modal de Criação e Edição de Disciplinas das Turmas */}
