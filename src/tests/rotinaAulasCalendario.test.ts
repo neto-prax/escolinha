@@ -93,6 +93,7 @@ describe('Projeção da Rotina de Aulas no Calendário & Fluxo de Cores (Cinza -
       tipo: 'feriado',
       dataInicio: '2026-11-30',
       temAula: false,
+      anoLetivo: '2026',
     };
 
     const mapa = gerarCompromissosRotinaParaPeriodo(
