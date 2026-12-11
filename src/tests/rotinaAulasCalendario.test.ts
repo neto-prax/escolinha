@@ -90,7 +90,7 @@ describe('Projeção da Rotina de Aulas no Calendário & Fluxo de Cores (Cinza -
     const feriado: EventoCalendarioEscolar = {
       id: 'ev-feriado',
       titulo: 'Feriado Municipal',
-      tipo: 'feriado_municipal',
+      tipo: 'feriado',
       dataInicio: '2026-11-30',
       temAula: false,
     };
